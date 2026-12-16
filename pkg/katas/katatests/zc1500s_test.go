@@ -1182,7 +1182,7 @@ func TestZC1523Options(t *testing.T) {
 	}{
 		{`tar -xf a.tar -C"/"`, 1},
 		{`bsdtar -xC/ -f a.tar`, 1},
-		{`tar xf a.tar --dir'ect'ory='/'`, 1},
+		{`tar xf a.tar --di'rect'ory='/'`, 1},
 		{`tar xvfC a.tar /`, 1},
 		{`tar --extract --directory "/"`, 1},
 		{`tar --get "--directory=/"`, 1},
