@@ -36,7 +36,7 @@ See [developer guide → getting started](docs/DEVELOPER.md#getting-started) for
    - `ci: tighten golangci timeout`
    - `chore: bump go-release action pin`
 
-   Commits must be GPG-signed.
+   Sign commits with SSH or OpenPGP.
    Set `commit.gpgsign=true` or pass `-S`.
 
    Commits must also carry a [Developer Certificate of Origin](https://developercertificate.org/) sign-off line.
@@ -48,9 +48,10 @@ See [developer guide → getting started](docs/DEVELOPER.md#getting-started) for
    gh pr create --fill
    ```
 6. Review.
-   CODEOWNERS (@afadesigns) must approve.
+   Obtain approval from a reviewer other than the author on the final revision.
+   Follow the applicable CODEOWNERS requirements.
    Required checks (`test`, `security`, `sbom`) must pass.
-   CI rejects unsigned commits.
+   Branch protection requires verified signatures on `main`.
 7. Merge.
    The maintainer squash-merges on green.
 
@@ -145,7 +146,7 @@ A PR is mergeable when each item passes or has an explicit waiver in the PR desc
 - **Headers.** Every new Go file carries the SPDX and copyright lines from the [coding standards](#coding-standards) section.
 - **Security.** No leaked secrets, no plaintext credentials, no broken cryptography. Vulnerability fixes follow the disclosure process in [SECURITY.md](SECURITY.md).
 - **Documentation.** User-visible changes update README, INSTALL, USER_GUIDE, or KATAS.md as appropriate; KATAS.md is regenerated rather than hand-edited.
-- **Signatures.** Every commit is GPG-signed and carries a DCO `Signed-off-by:` trailer.
+- **Signatures.** Every commit is signed and carries a DCO `Signed-off-by:` trailer.
 
 ### Test policy
 

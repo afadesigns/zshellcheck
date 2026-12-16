@@ -68,7 +68,7 @@ Archives, packages, archive SBOMs, and checksums are covered; container publicat
 | Dependency hijack | `go.mod` and `go.sum` pin every direct and transitive module. Dependabot checks for eligible security updates. OSV-Scanner runs on pull requests, main pushes and a daily schedule. |
 | Malicious GitHub Action | Every third-party action is pinned to a 40-char commit SHA, never a tag. `actionlint` validates workflow syntax; CodeQL scans every push. |
 | Leaked credential | Repository has GitHub Secret Scanning and Push Protection enabled. The trace-hygiene rule blocks credential-shaped patterns at write time. |
-| Stolen signing key | Releases use cosign keyless OIDC; there is no long-lived signing key to steal. Each signature is bound to a single workflow run. |
+| Stolen signing key | Maintainers verify the SSH tag signature and the reviewed commit before publication. The build uses keyless cosign signatures bound to the workflow run. |
 
 ## Secure design principles applied
 
@@ -85,7 +85,8 @@ The eight Saltzer/Schroeder principles, ordered as in the original paper, with t
 4. **Open design.**
    The MIT-licensed source groups rules by identifier range.
 5. **Separation of privilege.**
-   The maintainer verifies the signed release tag before pushing it.
+   A non-author approves the final pull request revision.
+   The maintainer verifies the SSH-signed release tag against the reviewed merge commit before pushing it.
    The build uses keyless cosign signatures and an isolated provenance signer.
 6. **Least privilege.**
    The binary runs as the invoking user, never escalates.
@@ -132,6 +133,7 @@ Each review re-walks the threats table, the trust boundaries, and the CWE/SANS-T
 
 | Date | Scope | Reviewer | Notes |
 | :--- | :--- | :--- | :--- |
+| 2026-12-16 | Source and tag signatures. | Andreas Fahl (@afadesigns) | Separate review applies to the final revision. SSH signs annotated release tags. Artifact signing and provenance retain separate identities. |
 | 2026-12-16 | Pull request labeling. | Andreas Fahl (@afadesigns) | Only a single matching open pull request against main receives labels. The job checks the source repository, branch and head commit and never checks out pull request code. |
 | 2026-12-16 | Go toolchain and installer metadata. | Andreas Fahl (@afadesigns) | CI checks toolchain parity and module freshness. The installer reads the release tag independently of the display name. |
 | 2026-09-20 | Release provenance and publication boundary. | Andreas Fahl (@afadesigns) | Provenance signing runs without source checkout or build hooks. Only checksum subjects cross from the build job. File publication requires digest and signer/source identity verification. Container signatures remain separate. |

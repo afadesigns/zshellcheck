@@ -263,45 +263,38 @@ ast.Walk(rootNode, func(node ast.Node) bool {
 
 ## Release process
 
-ZShellCheck follows standard [semantic versioning](https://semver.org) since v1.0.10.
-`pkg/version/version.go` is hand-maintained; the legacy kata-count formula is retired.
-Tags are cut manually by the maintainer.
+Use [semantic versioning](https://semver.org) and replace `X.Y.Z` with the release version.
 
-In the steps below, substitute `vX.Y.Z` for the new release version (e.g. `v1.0.16`).
+1. Create a release branch from the verified base.
+   Update `pkg/version/version.go`, the static README release badge, the man page and CHANGELOG.md together.
+2. Sign the commit and add the DCO sign-off.
+   Open a pull request and obtain an approving review from someone other than the author.
+   Repeat the review if the head changes.
+   ```bash
+   git add pkg/version/version.go README.md man/man1/zshellcheck.1 CHANGELOG.md
+   git commit -s -S -m "chore: release vX.Y.Z"
+   git push -u origin HEAD
+   gh pr create --fill
+   ```
+3. Merge only after all required checks and reviews pass.
+   Confirm that the signed merge commit on `main` matches the reviewed tree and that the release checks pass.
+4. Fetch the verified merge commit and confirm that it still matches `main`.
+   Create an annotated tag for that exact commit with the configured maintainer SSH signing key.
+   Run `git verify-tag vX.Y.Z` against the approved SSH signer list.
+   Confirm that `git rev-parse 'refs/tags/vX.Y.Z^{commit}'` returns the reviewed merge commit.
+   Stop if the tag already existed, any check fails or the signer differs from the approved identity.
+   Push only the new tag after all checks pass.
+5. Verify the Release workflow, the [published signatures and attestations](../INSTALL.md#verifying-a-release-manually) and the CLI version.
+   Use the tag alone as the release title.
 
-1.  **Hand-bump** `pkg/version/version.go`:
-    ```go
-    const Version = "X.Y.Z"
-    ```
-2.  **Update** `CHANGELOG.md` with a new `[X.Y.Z] - YYYY-MM-DD` section.
-3.  **Commit** the bump via PR → merge to main:
-    ```bash
-    git switch -c chore/bump-vX.Y.Z
-    git add pkg/version/version.go CHANGELOG.md
-    git commit -S -m "chore: bump version to X.Y.Z"
-    git push -u origin chore/bump-vX.Y.Z
-    gh pr create --fill && gh pr merge --squash --auto
-    ```
-4.  **Sign + push the tag** at the merge SHA:
-    ```bash
-    git switch main && git pull --ff-only
-    git tag -s vX.Y.Z $(git rev-parse main) -m 'vX.Y.Z'
-    git push origin vX.Y.Z
-    ```
-5.  **Release workflow fires** on tag push: GoReleaser builds signed binaries for Linux/macOS/Windows × x86_64/arm64/i386, attaches cosign signatures + SBOMs, and publishes SLSA provenance.
-6. **Release title** = tag name only (e.g.
-   `vX.Y.Z`).
-   No descriptive suffix.
+### Release safeguards
 
-### Gotchas
-
-- Commit bodies must not contain the literal strings `#patch`, `#minor`, or `#major`.
-  Release Drafter matches these as version-bump keywords and creates ghost drafts.
-  Use `#none` as a safety directive when phrasing risks a match.
-- Tags must be signed with `-s`.
-  The required GPG key is `B5690EEEBB952194`.
+- Keep release increment directives out of commit messages.
+- An SSH signature authenticates the tag.
+  A separate reviewer approves the code.
+  The build signs release files with cosign.
 - Never force-push `main`.
-  For feature branches that have fallen behind, merge-forward; do not rebase.
+  Bring a stale branch up to date without rewriting shared history.
 
 ---
 
