@@ -3,7 +3,6 @@
 # Format: <relpath>\t<ZCID>\t<count>
 agkozak-prompt/agkozak-zsh-prompt.plugin.zsh	ZC1017	1
 agkozak-prompt/agkozak-zsh-prompt.plugin.zsh	ZC1075	6
-agkozak-prompt/agkozak-zsh-prompt.plugin.zsh	ZC1083	1
 agkozak-prompt/agkozak-zsh-prompt.plugin.zsh	ZC1091	1
 agkozak-prompt/agkozak-zsh-prompt.plugin.zsh	ZC1337	1
 agkozak-prompt/agkozak-zsh-prompt.plugin.zsh	ZC1604	2
@@ -150,7 +149,6 @@ bullet-train/bullet-train.zsh-theme	ZC1055	1
 bullet-train/bullet-train.zsh-theme	ZC1064	2
 bullet-train/bullet-train.zsh-theme	ZC1068	2
 bullet-train/bullet-train.zsh-theme	ZC1075	58
-bullet-train/bullet-train.zsh-theme	ZC1083	1
 bullet-train/bullet-train.zsh-theme	ZC1086	1
 bullet-train/bullet-train.zsh-theme	ZC1091	5
 bullet-train/bullet-train.zsh-theme	ZC1097	1
@@ -230,7 +228,6 @@ fzf/shell/key-bindings.zsh	ZC1046	1
 fzf/shell/key-bindings.zsh	ZC1055	3
 fzf/shell/key-bindings.zsh	ZC1065	1
 fzf/shell/key-bindings.zsh	ZC1075	2
-fzf/shell/key-bindings.zsh	ZC1083	2
 fzf/shell/key-bindings.zsh	ZC1097	2
 fzf/shell/key-bindings.zsh	ZC1118	1
 fzf/shell/key-bindings.zsh	ZC1355	1
@@ -1039,7 +1036,6 @@ zephyr/lib/bootstrap.zsh	ZC1076	1
 zephyr/lib/bootstrap.zsh	ZC1086	1
 zephyr/plugins/color/color.plugin.zsh	ZC1001	2
 zephyr/plugins/color/color.plugin.zsh	ZC1049	5
-zephyr/plugins/color/color.plugin.zsh	ZC1083	1
 zephyr/plugins/completion/completion.plugin.zsh	ZC1046	1
 zephyr/plugins/completion/completion.plugin.zsh	ZC1059	1
 zephyr/plugins/completion/completion.plugin.zsh	ZC1075	2
@@ -1170,7 +1166,6 @@ zinit/zinit-autoload.zsh	ZC1049	1
 zinit/zinit-autoload.zsh	ZC1064	1
 zinit/zinit-autoload.zsh	ZC1073	3
 zinit/zinit-autoload.zsh	ZC1075	42
-zinit/zinit-autoload.zsh	ZC1083	2
 zinit/zinit-autoload.zsh	ZC1091	33
 zinit/zinit-autoload.zsh	ZC1098	3
 zinit/zinit-autoload.zsh	ZC1111	1
@@ -1196,7 +1191,6 @@ zinit/zinit-install.zsh	ZC1046	16
 zinit/zinit-install.zsh	ZC1064	5
 zinit/zinit-install.zsh	ZC1073	1
 zinit/zinit-install.zsh	ZC1075	63
-zinit/zinit-install.zsh	ZC1083	2
 zinit/zinit-install.zsh	ZC1091	22
 zinit/zinit-install.zsh	ZC1098	9
 zinit/zinit-install.zsh	ZC1099	1
@@ -1212,7 +1206,6 @@ zinit/zinit-install.zsh	ZC1916	1
 zinit/zinit-side.zsh	ZC1001	5
 zinit/zinit-side.zsh	ZC1037	1
 zinit/zinit-side.zsh	ZC1075	5
-zinit/zinit-side.zsh	ZC1083	1
 zinit/zinit-side.zsh	ZC1091	2
 zinit/zinit-side.zsh	ZC1877	2
 zinit/zinit.zsh	ZC1001	63

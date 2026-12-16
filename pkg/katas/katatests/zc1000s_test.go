@@ -4182,8 +4182,7 @@ func TestZC1083(t *testing.T) {
 		{
 			// A quoted brace range with a parameter bound: the quotes
 			// suppress the expansion that the unquoted form gets in Zsh,
-			// so the value stays the literal string. A `{` preceded by `$`
-			// (a `${…}` expansion) is excluded by zc1083HasBareBraceOpen.
+			// so the value stays the literal string.
 			name:  "invalid quoted brace range stays literal",
 			input: `echo "{1..$n}"`,
 			expected: []katas.Violation{
@@ -4202,6 +4201,42 @@ func TestZC1083(t *testing.T) {
 			violations := testutil.Check(tt.input, "ZC1083")
 			testutil.AssertViolations(t, tt.input, violations, tt.expected)
 		})
+	}
+}
+
+func TestZC1083PairedRange(t *testing.T) {
+	tests := []struct {
+		input string
+		want  int
+	}{
+		{`print -rP "Checking reuse counts for %B%F{yellow}${(V)reuse_file}%f%b content..."`, 0},
+		{`print "{color} $n .. {other}"`, 0},
+		{`print "{1..10} $n"`, 0},
+		{`print "{1..$n"`, 0},
+		{`print "{1..${n}"`, 0},
+		{`print "{1...$n}"`, 0},
+		{`print "{$n..}"`, 0},
+		{`print "{${file/../}}"`, 0},
+		{`print "{$min..$max}"`, 1},
+		{`print "{1..$#}"`, 1},
+		{`print "{$?..5}"`, 1},
+		{`print "{1..$#arr}"`, 1},
+		{`print "{${min}..${max}}"`, 1},
+		{`print "\${1..$n}"`, 0},
+		{`print '{1..${n'`, 0},
+		{`print "{1..${n:-x\}y}}"`, 1},
+		{`print "{1..${n:-${#arr}}}"`, 1},
+		{`print "{1..$(( ${#arr} + 1 ))}"`, 1},
+		{`print "{${n:-${#arr}}..$(( ${#arr} + 1 ))..2}"`, 1},
+		{`print "{1..${n:-${#arr}}"`, 0},
+		{`print "{1..${n:-${#arr}}days}"`, 0},
+		{`print "{1..$(print 5)}"`, 1},
+		{`print "${x/../} %F{yellow} {1..${n}..2}"`, 1},
+	}
+	for _, tt := range tests {
+		if got := testutil.Check(tt.input, "ZC1083"); len(got) != tt.want {
+			t.Errorf("%s: got %d findings, want %d", tt.input, len(got), tt.want)
+		}
 	}
 }
 

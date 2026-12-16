@@ -6505,34 +6505,56 @@ func checkZC1083(node ast.Node) []Violation {
 	return zc1083CheckConcat(concat)
 }
 
+// Keep both bounds and the optional step inside one pair of braces.
+const zc1083Bound = `(?:-?\d+|\pL|-?\$(?:#?\w+(?:\[[^\]{}]+\])?|[?#$!]))`
+
+var zc1083Range = regexp.MustCompile(`\{` + zc1083Bound + `\.\.` + zc1083Bound + `(?:\.\.` + zc1083Bound + `)?\}`)
+
+// Treat each balanced substitution as a single bound. Using $? as the
+// placeholder keeps a literal suffix separate from the parameter name.
+func zc1083MaskExpansions(s string) string {
+	var result strings.Builder
+	start := 0
+	for i := 0; i+1 < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] != '$' || (s[i+1] != '{' && s[i+1] != '(') {
+			continue
+		}
+		end := quotedExpansionEnd(s, i+1)
+		if end < 0 {
+			break
+		}
+		result.WriteString(s[start:i])
+		result.WriteString("$?")
+		start = end
+		i = end - 1
+	}
+	if start == 0 {
+		return s
+	}
+	result.WriteString(s[start:])
+	return result.String()
+}
+
 func zc1083CheckStringLiteral(s *ast.StringLiteral) []Violation {
 	v := s.Value
 	if !strings.Contains(v, "..") || !strings.Contains(v, "$") {
 		return nil
 	}
-	// Only a real brace range `{…..…}` counts. A `{` preceded by `$`
-	// opens a parameter expansion (`${name/foo../bar}`, `"${x/../}"`),
-	// not a brace range — those contain `{`, `..`, and `$` yet are
-	// valid Zsh, so they must not trigger the kata.
-	if !zc1083HasBareBraceOpen(v) {
-		return nil
-	}
-	return zc1083Hit(s)
-}
-
-// zc1083HasBareBraceOpen reports whether v contains a `{` that is not
-// immediately preceded by `$` (which would make it a `${…}` parameter
-// expansion rather than a brace range).
-func zc1083HasBareBraceOpen(v string) bool {
-	for i := 0; i < len(v); i++ {
-		if v[i] != '{' {
+	v = zc1083MaskExpansions(v)
+	for _, pair := range zc1083Range.FindAllStringIndex(v, -1) {
+		// Exclude ${...} itself and ranges whose only parameter is elsewhere.
+		if pair[0] > 0 && v[pair[0]-1] == '$' {
 			continue
 		}
-		if i == 0 || v[i-1] != '$' {
-			return true
+		if strings.Contains(v[pair[0]:pair[1]], "$") {
+			return zc1083Hit(s)
 		}
 	}
-	return false
+	return nil
 }
 
 // zc1083CheckConcat is intentionally inert.
