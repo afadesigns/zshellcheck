@@ -56,12 +56,8 @@ func TestCheckTypeGuardSweep(t *testing.T) {
 	}
 }
 
-// TestFixTypedNilSweep feeds every common typed-nil concrete pointer to
-// every Fix entrypoint. Mirrors the keywordStmtToExpression nil-receiver
-// guard from #1314: a fix that dereferences a typed-nil panic surface
-// shows up in the per-call Logf and gets fixed in a follow-up; the
-// recovery keeps the sweep alive so the surrounding `if x == nil`
-// guard branches get coverage for every well-formed kata.
+// TestFixTypedNilSweep requires every registered fix to reject typed-nil
+// receivers before inspecting fields or producing edits.
 func TestFixTypedNilSweep(t *testing.T) {
 	v := Violation{}
 	src := []byte("")
@@ -81,14 +77,9 @@ func TestFixTypedNilSweep(t *testing.T) {
 			continue
 		}
 		for _, n := range typedNils {
-			func(id string, fn func(ast.Node, Violation, []byte) []FixEdit, n ast.Node) {
-				defer func() {
-					if r := recover(); r != nil {
-						t.Logf("Fix(%s) panicked on typed-nil receiver: %v", id, r)
-					}
-				}()
-				_ = fn(n, v, src)
-			}(id, k.Fix, n)
+			if edits := k.Fix(n, v, src); len(edits) != 0 {
+				t.Errorf("Fix(%s) returned edits for nil %T: %v", id, n, edits)
+			}
 		}
 	}
 }
