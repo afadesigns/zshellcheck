@@ -207,7 +207,7 @@ if [ "$BUILD_SUCCESS" = false ]; then
     resolve_latest_tag() {
         local url="$1"
         local response
-        # Disable pipefail locally so we can inspect curl/grep failures manually.
+        # Capture curl's status before handling HTTP errors.
         set +e
         response=$(curl -sSL -w '\n%{http_code}' "$url" 2>&1)
         local curl_rc=$?
@@ -226,10 +226,22 @@ if [ "$BUILD_SUCCESS" = false ]; then
             return 1
         fi
 
-        # Extract "tag_name" (works for /releases/latest and /tags [0])
-        printf '%s\n' "$body" | grep -m1 '"tag_name"\|"name"' \
-            | sed -E 's/.*"(v[0-9][^"]+)".*/\1/' \
-            | head -n 1
+        # Release titles and asset names are independent of the tag.
+        local key=tag_name
+        if [[ "$url" == */tags ]]; then
+            key=name
+        fi
+        awk -F '"' -v key="$key" '
+            {
+                for (i = 2; i + 2 <= NF; i += 2) {
+                    if ($i == key && $(i+1) ~ /^[[:space:]]*:[[:space:]]*$/ &&
+                        $(i+2) ~ /^v[0-9][A-Za-z0-9.+_-]*$/) {
+                        print $(i+2)
+                        exit
+                    }
+                }
+            }
+        ' <<< "$body"
     }
 
     if [ "$TARGET_VERSION" = "latest" ]; then

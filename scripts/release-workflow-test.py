@@ -133,6 +133,17 @@ else:
         fake_gh.chmod(0o755)
         self.env["PATH"] = str(bin_dir) + os.pathsep + self.env["PATH"]
 
+    def test_go_toolchain_matches_module(self):
+        version, = (line.split()[1] for line in (ROOT / "go.mod").read_text().splitlines()
+                    if line.startswith("go "))
+        self.assertIn("GOTOOLCHAIN=go" + version + "\n", (ROOT / ".goreleaser.yml").read_text())
+        for workflow in (ROOT / ".github/workflows").glob("*.yml"):
+            text = workflow.read_text()
+            if "actions/setup-go@" in text:
+                with self.subTest(workflow=workflow.name):
+                    self.assertEqual(text.count("actions/setup-go@"),
+                                     text.count("go-version: '" + version + "'"))
+
     def test_publication_requires_every_check(self):
         for mode in ("valid", "tampered", "verification-failure", "missing-signature",
                      "extra-archive", "extra-file", "published"):
