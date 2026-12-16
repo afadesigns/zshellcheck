@@ -1,6 +1,9 @@
 name: Labeler
 
-on: [pull_request_target]
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
 
 permissions:
   contents: read
@@ -8,12 +11,37 @@ permissions:
 
 jobs:
   label:
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+      - name: Find the open pull request
+        id: target
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ ]]
+          [[ $HEAD_REPO_ID =~ ^[1-9][0-9]*$ && -n "$HEAD_BRANCH" ]]
+          # Fork runs can omit the pull request number. Use repository metadata only.
+          number=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/pulls" |
+            jq -r '[.[][] | select(.state == "open" and .base.ref == "main" and
+              .base.repo.full_name == env.GITHUB_REPOSITORY and .head.sha == env.HEAD_SHA and
+              (.head.repo.id | tostring) == env.HEAD_REPO_ID and .head.ref == env.HEAD_BRANCH)
+              | .number] | unique | if length == 1 then .[0] else empty end')
+          if [[ $number =~ ^[1-9][0-9]*$ ]]; then
+            echo "number=$number" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Apply labels from the default branch
+        if: steps.target.outputs.number != ''
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
+          pr-number: ${{ steps.target.outputs.number }}
           repo-token: "${{ secrets.GITHUB_TOKEN }}"

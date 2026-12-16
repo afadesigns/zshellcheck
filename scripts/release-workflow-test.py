@@ -3,6 +3,7 @@
 
 import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -132,6 +133,41 @@ else:
 ''')
         fake_gh.chmod(0o755)
         self.env["PATH"] = str(bin_dir) + os.pathsep + self.env["PATH"]
+
+    def test_labeler_uses_only_matching_open_pull_request(self):
+        script = step_script("labeler.yml", "Find the open pull request")
+        head = {"sha": "a" * 40, "repo": {"id": 123}, "ref": "fix/example"}
+        match = {"number": 17, "head": head, "state": "open",
+                 "base": {"ref": "main", "repo": {"full_name": "example/project"}}}
+        output = self.root / "output"
+        self.env.update(GITHUB_REPOSITORY="example/project", HEAD_SHA="a" * 40,
+                        HEAD_REPO_ID="123", HEAD_BRANCH="fix/example",
+                        GITHUB_OUTPUT=str(output), PATH=str(self.root) + os.pathsep + os.environ["PATH"])
+        gh = self.root / "gh"
+        gh.write_text('#!/bin/sh\ncat pages.json\n')
+        gh.chmod(0o755)
+        stale = dict(match, head=dict(head, sha="b" * 40))
+        other_fork = dict(match, number=18, head=dict(head, repo={"id": 456}))
+        other_branch = dict(match, number=19, head=dict(head, ref="other"))
+        for pages, expected in [
+            ([[stale], [match]], "number=17"),
+            ([[stale, other_fork, other_branch]], ""),
+            ([[match, other_fork, other_branch]], "number=17"),
+            ([[dict(match, head=dict(head, repo=None))]], ""),
+            ([[stale, dict(match, state="closed")]], ""),
+            ([[dict(match, base=dict(match["base"], ref="other"))]], ""),
+            ([[dict(match, base={"ref": "main", "repo": {"full_name": "other/project"}})]], ""),
+            ([[match, dict(match, number=18)]], ""),
+            ([[dict(match, number="17\\ninjected=value")]], ""),
+        ]:
+            with self.subTest(pages=pages):
+                output.write_text("")
+                (self.root / "pages.json").write_text(json.dumps(pages))
+                result = self.run_step(script)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_text().strip(), expected)
+        self.env["HEAD_SHA"] = "invalid"
+        self.assertNotEqual(self.run_step(script).returncode, 0)
 
     def test_go_toolchain_matches_module(self):
         version, = (line.split()[1] for line in (ROOT / "go.mod").read_text().splitlines()
