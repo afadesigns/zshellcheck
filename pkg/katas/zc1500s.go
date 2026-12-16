@@ -1296,13 +1296,11 @@ func zc1522Violation(cmd *ast.SimpleCommand, what string) []Violation {
 func init() {
 	RegisterKata(ast.SimpleCommandNode, Kata{
 		ID:       "ZC1523",
-		Title:    "Error on `tar -C /` — extracting an archive into the filesystem root",
+		Title:    "Error on `tar -x -C /` — extracting into the filesystem root",
 		Severity: SeverityError,
-		Description: "Extracting a tarball directly into `/` overwrites any file it carries a " +
-			"matching path for. Combined with a malicious tarball that contains entries like " +
-			"`etc/pam.d/sshd` or `usr/bin/ls`, this is a full system compromise disguised as a " +
-			"software install. Always extract into a staging directory, inspect contents, then " +
-			"copy specific files into place.",
+		Description: "Extracting an archive into `/` can overwrite system files if the process has " +
+			"permission to write them. Extract into a staging directory, inspect the " +
+			"contents and copy only the files you need.",
 		Check: checkZC1523,
 	})
 }
@@ -1312,30 +1310,69 @@ func checkZC1523(node ast.Node) []Violation {
 	if !ok {
 		return nil
 	}
-
-	ident, ok := cmd.Name.(*ast.Identifier)
-	if !ok {
+	name := CommandIdentifier(cmd)
+	if name != "tar" && name != "bsdtar" {
 		return nil
 	}
-	if ident.Value != "tar" && ident.Value != "bsdtar" {
+	if !zc1523ExtractsRoot(cmd.Arguments, name == "bsdtar") {
 		return nil
 	}
+	return []Violation{{
+		KataID:  "ZC1523",
+		Message: "Avoid extracting archives into `/` with `tar -x -C /`. Use a staging directory to protect system files.",
+		Line:    cmd.Token.Line,
+		Column:  cmd.Token.Column,
+		Level:   SeverityError,
+	}}
+}
 
-	// tar documents the directory inline as `--directory=DIR` as well as
-	// spaced, and both extract into the same place.
-	for i := range cmd.Arguments {
-		if dir, _ := FlagValueAt(cmd.Arguments, i, "-C", "--directory"); dir == "/" {
-			return []Violation{{
-				KataID: "ZC1523",
-				Message: "`tar -C /` extracts into the filesystem root — overwrites any " +
-					"path that happens to be inside the archive. Stage, inspect, then copy.",
-				Line:   cmd.Token.Line,
-				Column: cmd.Token.Column,
-				Level:  SeverityError,
-			}}
+func zc1523ExtractsRoot(args []ast.Expression, bsd bool) bool {
+	opts := optionSpec{
+		shortFlags:  "ABGJMOPRSUWZacdhijklmnoprstuvwxz",
+		shortValues: "CFHIKLNTVXbfg",
+		longValue:   zc1523LongValue,
+		tar:         true,
+	}
+	if bsd {
+		opts.shortFlags = "BHJLOPSUZachjklmnopqrtuvwxyz"
+		opts.shortValues = "CITXbfs"
+	}
+	var extract, root, members, selected bool
+	for name, value := range opts.scan(args) {
+		switch name {
+		case "-x", "--extract", "--get":
+			extract = true
+		case "-c", "-t", "-r", "-u", "-d", "-A", "--create", "--list", "--append", "--update", "--diff", "--compare", "--delete", "--catenate", "--concatenate":
+			return false
+		case "-O", "--to-stdout", "--to-command":
+			return false
+		case "-C", "--directory", "--cd":
+			// Relative directories start at the preceding -C destination.
+			if value != "." && value != "./" {
+				root = value == "/"
+			}
+		case "", "-T", "--files-from":
+			// A later -C applies only to subsequent members.
+			members = true
+			selected = selected || root
 		}
 	}
-	return nil
+	return extract && (selected || !members && root)
+}
+
+func zc1523LongValue(name string) bool {
+	switch name {
+	case "--directory", "--file", "--files-from", "--exclude", "--exclude-from", "--exclude-ignore", "--exclude-ignore-recursive",
+		"--exclude-tag", "--exclude-tag-all", "--exclude-tag-under", "--add-file", "--listed-incremental", "--level", "--hole-detection", "--sparse-version",
+		"--to-command", "--group", "--group-map", "--mode", "--mtime", "--owner", "--owner-map", "--sort", "--xattrs-exclude", "--xattrs-include",
+		"--info-script", "--new-volume-script", "--tape-length", "--rmt-command", "--rsh-command", "--volno-file", "--blocking-factor", "--record-size",
+		"--format", "--pax-option", "--label", "--use-compress-program", "--starting-file", "--newer-mtime", "--newer", "--after-date", "--suffix",
+		"--strip-components", "--transform", "--xform", "--checkpoint-action", "--index-file", "--no-quote-chars", "--quote-chars", "--quoting-style",
+		"--warning", "--cd", "--block-size", "--include", "--options", "--passphrase", "--uid", "--gid", "--uname", "--gname",
+		"--newer-than", "--newer-mtime-than", "--older", "--older-mtime", "--older-than", "--older-mtime-than":
+		return true
+	}
+	return false
 }
 
 func init() {
@@ -3394,45 +3431,49 @@ func checkZC1561(node ast.Node) []Violation {
 func init() {
 	RegisterKata(ast.SimpleCommandNode, Kata{
 		ID:       "ZC1562",
-		Title:    "Warn on `env -u PATH` / `-u LD_LIBRARY_PATH` — clears security-relevant env",
+		Title:    "Warn on `env -u` for `PATH` or dynamic linker variables",
 		Severity: SeverityWarning,
-		Description: "`env -u PATH` unsets the caller's `PATH` before running the child, forcing " +
-			"the child to fall back to the hard-coded search list (`/bin:/usr/bin` on glibc). " +
-			"That bypasses PATH hardening done by the parent shell (e.g. a sanitised PATH " +
-			"under `sudo`). Unsetting `LD_PRELOAD` / `LD_LIBRARY_PATH` mid-stream is also " +
-			"usually the caller trying to shake off an earlier `export`. Either use `env -i` " +
-			"to sanitise completely, or explicitly set the variables the child should see.",
+		Description: "Removing `PATH` can change how a command is found. Removing `LD_PRELOAD`, " +
+			"`LD_LIBRARY_PATH` or `LD_AUDIT` can change how the dynamic linker loads " +
+			"libraries. Selective removal can be intentional. Check that the resulting " +
+			"environment suits the child process.",
 		Check: checkZC1562,
 	})
 }
 
 func checkZC1562(node ast.Node) []Violation {
 	cmd, ok := node.(*ast.SimpleCommand)
-	if !ok {
+	if !ok || CommandIdentifier(cmd) != "env" {
 		return nil
 	}
-
-	ident, ok := cmd.Name.(*ast.Identifier)
-	if !ok {
-		return nil
+	opts := optionSpec{
+		shortFlags:  "0iv",
+		shortValues: "CLPSUafu",
+		longValue: func(name string) bool {
+			switch name {
+			case "--argv0", "--chdir", "--file", "--split-string", "--unset":
+				return true
+			}
+			return false
+		},
 	}
-	if ident.Value != "env" {
-		return nil
-	}
-
-	// env documents the name inline as well: `env --unset=PATH`.
-	for i := range cmd.Arguments {
-		name, _ := FlagValueAt(cmd.Arguments, i, "-u", "--unset")
-		switch name {
-		case "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT":
-			return []Violation{{
-				KataID: "ZC1562",
-				Message: "`env -u " + name + "` clears a security-relevant variable mid-run. " +
-					"Use `env -i` to sanitise, or set the right value explicitly.",
-				Line:   cmd.Token.Line,
-				Column: cmd.Token.Column,
-				Level:  SeverityWarning,
-			}}
+	for flag, name := range opts.scan(cmd.Arguments) {
+		switch flag {
+		case "", "-S", "--split-string":
+			// An operand ends env's options. A split string can itself
+			// supply the child command, so its boundary is unknown.
+			return nil
+		case "-u", "--unset":
+			switch name {
+			case "PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT":
+				return []Violation{{
+					KataID:  "ZC1562",
+					Message: "Check that `env -u " + name + "` is intentional. It can change command lookup or library loading for the child process.",
+					Line:    cmd.Token.Line,
+					Column:  cmd.Token.Column,
+					Level:   SeverityWarning,
+				}}
+			}
 		}
 	}
 	return nil

@@ -745,6 +745,20 @@ func TestZC1514(t *testing.T) {
 	}
 }
 
+func TestZC1514Options(t *testing.T) {
+	for _, tt := range []struct {
+		input string
+		want  int
+	}{
+		{`useradd -p "$hash" alice`, 1},
+		{`usermod --password="${hash}" alice`, 1},
+	} {
+		if got := len(testutil.Check(tt.input, "ZC1514")); got != tt.want {
+			t.Errorf("%q: got %d violations, want %d", tt.input, got, tt.want)
+		}
+	}
+}
+
 func TestZC1515(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -1128,7 +1142,7 @@ func TestZC1523(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1523",
-					Message: "`tar -C /` extracts into the filesystem root — overwrites any path that happens to be inside the archive. Stage, inspect, then copy.",
+					Message: "Avoid extracting archives into `/` with `tar -x -C /`. Use a staging directory to protect system files.",
 					Line:    1,
 					Column:  1,
 				},
@@ -1145,7 +1159,7 @@ func TestZC1523(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1523",
-					Message: "`tar -C /` extracts into the filesystem root — overwrites any path that happens to be inside the archive. Stage, inspect, then copy.",
+					Message: "Avoid extracting archives into `/` with `tar -x -C /`. Use a staging directory to protect system files.",
 					Line:    1,
 					Column:  1,
 				},
@@ -1158,6 +1172,48 @@ func TestZC1523(t *testing.T) {
 			violations := testutil.Check(tt.input, "ZC1523")
 			testutil.AssertViolations(t, tt.input, violations, tt.expected)
 		})
+	}
+}
+
+func TestZC1523Options(t *testing.T) {
+	for _, tt := range []struct {
+		input string
+		want  int
+	}{
+		{`tar -xf a.tar -C"/"`, 1},
+		{`bsdtar -xC/ -f a.tar`, 1},
+		{`tar xf a.tar --dir'ect'ory='/'`, 1},
+		{`tar xvfC a.tar /`, 1},
+		{`tar --extract --directory "/"`, 1},
+		{`tar --get "--directory=/"`, 1},
+		{`tar -x --file="$archive" -C/ member`, 1},
+		{`tar -xf "$archive" -C '/' victim -C stage other`, 1},
+		{`tar --extract --keep-old-files -C /`, 1},
+		{`bsdtar -xpf archive --cd="/"`, 1},
+		{`bsdtar -xs -C /`, 0},
+		{`tar -x -C stage member -C /`, 0},
+		{`tar -x -C stage a -C / -- b`, 1},
+		{`tar -cf a.tar -C/ member`, 0},
+		{`tar tf a.tar --directory=/`, 0},
+		{`tar -C /`, 0},
+		{`tar -xf -C /`, 0},
+		{`tar xf --directory=/ member`, 0},
+		{`tar -xf-C/ member`, 0},
+		{`tar -x --exclude "--directory=/"`, 0},
+		{`tar -f -x -C /`, 0},
+		{`tar -x -- -C /`, 0},
+		{`tar --extract --directory="$dir"`, 0},
+		{`tar -xf a.tar -C / -C .`, 1},
+		{`tar -xf a.tar -C / -C ./ member`, 1},
+		{`tar -xf a.tar -C stage -C . member`, 0},
+		{`tar -xf a.tar -C / -C . -C stage member`, 0},
+		{`tar -xC/ -C stage`, 0},
+		{`tar -xO -C /`, 0},
+		{`tar -x --to-command=cat -C /`, 0},
+	} {
+		if got := len(testutil.Check(tt.input, "ZC1523")); got != tt.want {
+			t.Errorf("%q: got %d violations, want %d", tt.input, got, tt.want)
+		}
 	}
 }
 
@@ -3064,7 +3120,7 @@ func TestZC1562(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1562",
-					Message: "`env -u PATH` clears a security-relevant variable mid-run. Use `env -i` to sanitise, or set the right value explicitly.",
+					Message: "Check that `env -u PATH` is intentional. It can change command lookup or library loading for the child process.",
 					Line:    1,
 					Column:  1,
 				},
@@ -3077,7 +3133,7 @@ func TestZC1562(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1562",
-					Message: "`env -u LD_PRELOAD` clears a security-relevant variable mid-run. Use `env -i` to sanitise, or set the right value explicitly.",
+					Message: "Check that `env -u LD_PRELOAD` is intentional. It can change command lookup or library loading for the child process.",
 					Line:    1,
 					Column:  1,
 				},
@@ -3089,7 +3145,7 @@ func TestZC1562(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1562",
-					Message: "`env -u LD_PRELOAD` clears a security-relevant variable mid-run. Use `env -i` to sanitise, or set the right value explicitly.",
+					Message: "Check that `env -u LD_PRELOAD` is intentional. It can change command lookup or library loading for the child process.",
 					Line:    1,
 					Column:  1,
 				},
@@ -3102,6 +3158,41 @@ func TestZC1562(t *testing.T) {
 			violations := testutil.Check(tt.input, "ZC1562")
 			testutil.AssertViolations(t, tt.input, violations, tt.expected)
 		})
+	}
+}
+
+func TestZC1562Options(t *testing.T) {
+	for _, tt := range []struct {
+		input string
+		want  int
+	}{
+		{`env -u"PATH" cmd`, 1},
+		{`env -iuLD_PRELOAD cmd`, 1},
+		{`env --unset=LD_'LIBRARY'_PATH cmd`, 1},
+		{`env --unset "LD_AUDIT" cmd`, 1},
+		{`env -C dir "-u" PA\TH cmd`, 1},
+		{`env --un'set=P'ATH cmd`, 1},
+		{`env --ignore-environment -uPATH cmd`, 1},
+		{`env -P -u PATH cmd`, 0},
+		{`env -u "$name" cmd`, 0},
+		{`env -u PA"$suffix"TH cmd`, 0},
+		{`env -u '"PATH"' cmd`, 0},
+		{`env -u PATHETIC cmd`, 0},
+		{`env -- cmd -u PATH`, 0},
+		{`env -- -u PATH`, 0},
+		{`env cmd --unset=PATH`, 0},
+		{`env "$cmd" -u PATH`, 0},
+		{`env KEY=value -u PATH`, 0},
+		{`env -C -u PATH cmd`, 0},
+		{`env --chdir --unset=PATH cmd`, 0},
+		{`env -S "child -v" -u PATH`, 0},
+		{`env -a --unset=PATH cmd`, 0},
+		{`env -u`, 0},
+		{`env --unset= PATH cmd`, 0},
+	} {
+		if got := len(testutil.Check(tt.input, "ZC1562")); got != tt.want {
+			t.Errorf("%q: got %d violations, want %d", tt.input, got, tt.want)
+		}
 	}
 }
 

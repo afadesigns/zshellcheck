@@ -3152,7 +3152,7 @@ func TestZC1661(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1661",
-					Message: "`curl --cacert /dev/null` feeds curl an empty trust store — most TLS backends then accept any peer cert. Use a real bundle or `--pinnedpubkey`.",
+					Message: "Avoid `/dev/null` as a CA source. Give `curl --cacert` a CA bundle or `--capath` a certificate directory.",
 					Line:    1,
 					Column:  1,
 				},
@@ -3169,7 +3169,7 @@ func TestZC1661(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1661",
-					Message: "`curl --cacert /dev/null` feeds curl an empty trust store — most TLS backends then accept any peer cert. Use a real bundle or `--pinnedpubkey`.",
+					Message: "Avoid `/dev/null` as a CA source. Give `curl --cacert` a CA bundle or `--capath` a certificate directory.",
 					Line:    1,
 					Column:  1,
 				},
@@ -3181,7 +3181,7 @@ func TestZC1661(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1661",
-					Message: "`curl --cacert /dev/null` feeds curl an empty trust store — most TLS backends then accept any peer cert. Use a real bundle or `--pinnedpubkey`.",
+					Message: "Avoid `/dev/null` as a CA source. Give `curl --cacert` a CA bundle or `--capath` a certificate directory.",
 					Line:    1,
 					Column:  1,
 				},
@@ -3194,6 +3194,45 @@ func TestZC1661(t *testing.T) {
 			violations := testutil.Check(tt.input, "ZC1661")
 			testutil.AssertViolations(t, tt.input, violations, tt.expected)
 		})
+	}
+}
+
+func TestZC1661Options(t *testing.T) {
+	for _, tt := range []struct {
+		input string
+		want  int
+	}{
+		{`curl --cacert "/dev/null" URL`, 1},
+		{`curl URL --capath=/dev/'null'`, 1},
+		{`curl "--cacert=/dev/null" URL`, 1},
+		{`curl -sS --header=X --cacert=/dev/null URL`, 1},
+		{`curl --capath ca --capath=/dev/null URL`, 1},
+		{`curl --cacert=/dev/null --capath certs URL`, 1},
+		{`curl --capath=/dev/null --cacert cert.pem URL`, 1},
+		{`curl --cacert /dev/null one --next --cacert ok two`, 1},
+		{`curl --cacert /dev/null one -: --cacert ok two`, 1},
+		{`curl --cacert ok one --next --capath=/dev/null two`, 1},
+		{`curl --no-progress-meter --cacert /dev/null URL`, 1},
+		{`curl --header -- --cacert /dev/null URL`, 1},
+		{`curl --cacert=/dev/null --expand-cacert "{{bundle}}" URL`, 0},
+		{`curl -H --capath /dev/null URL`, 0},
+		{`curl -sSo "--cacert=/dev/null" URL`, 0},
+		{`curl --data --cacert=/dev/null URL`, 0},
+		{`curl --output --cacert /dev/null URL`, 0},
+		{`curl --header "--cacert=/dev/null" URL`, 0},
+		{`curl --proxy-cacert --cacert=/dev/null URL`, 0},
+		{`curl -- --cacert=/dev/null`, 0},
+		{`curl --cacert /dev/null --cacert valid.pem URL`, 0},
+		{`curl --capath=/dev/null --capath="$dir" URL`, 0},
+		{`curl --cacert=/dev/null --cacert=$(get_path) URL`, 0},
+		{`curl --cacert=/dev/${suffix} URL`, 0},
+		{`curl --capath=/dev/nullish URL`, 0},
+		{`cacert /dev/null`, 0},
+		{`capath /dev/null`, 0},
+	} {
+		if got := len(testutil.Check(tt.input, "ZC1661")); got != tt.want {
+			t.Errorf("%q: got %d violations, want %d", tt.input, got, tt.want)
+		}
 	}
 }
 

@@ -3,6 +3,7 @@
 package katas
 
 import (
+	"iter"
 	"strings"
 
 	"github.com/afadesigns/zshellcheck/pkg/ast"
@@ -166,4 +167,105 @@ func FlagValueAt(args []ast.Expression, i int, names ...string) (string, int) {
 		return "", 0
 	}
 	return args[i+1].String(), 2
+}
+
+// optionSpec describes how a command consumes its arguments. Each short
+// option either stands alone or takes the rest of the cluster as its value.
+// Traditional tar syntax (xfC archive directory) takes all values separately.
+type optionSpec struct {
+	shortFlags  string
+	shortValues string
+	longValue   func(string) bool
+	tar         bool
+}
+
+// scan yields one option at a time, with an empty name for operands.
+// An option value may itself look like an option, including the "--" marker.
+func (spec optionSpec) scan(args []ast.Expression) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		remaining := args
+		next := func() string {
+			if len(remaining) == 0 {
+				return ""
+			}
+			word := optionWord(remaining[0])
+			remaining = remaining[1:]
+			return word
+		}
+		var operandsOnly bool
+		for first := true; len(remaining) > 0; first = false {
+			word := next()
+			var more bool
+			switch {
+			case operandsOnly:
+				more = yield("", word)
+			case word == "--":
+				operandsOnly = true
+				continue
+			case strings.HasPrefix(word, "--"):
+				name, value, inline := strings.Cut(word, "=")
+				if !inline && spec.longValue(name) {
+					value = next()
+				}
+				more = yield(name, value)
+			case len(word) > 1 && word[0] == '-':
+				more = spec.cluster(word[1:], false, next, yield)
+			case first && spec.tar:
+				more = spec.cluster(word, true, next, yield)
+			default:
+				more = yield("", word)
+			}
+			if !more {
+				return
+			}
+		}
+	}
+}
+
+func (spec optionSpec) cluster(flags string, traditional bool, next func() string, yield func(string, string) bool) bool {
+	for i := 0; i < len(flags); i++ {
+		name := "-" + flags[i:i+1]
+		var value string
+		switch {
+		case strings.IndexByte(spec.shortValues, flags[i]) >= 0:
+			if !traditional && i+1 < len(flags) {
+				return yield(name, flags[i+1:])
+			}
+			value = next()
+		case strings.IndexByte(spec.shortFlags, flags[i]) < 0:
+			// The rest of an unknown option may be its value.
+			return true
+		}
+		if !yield(name, value) {
+			return false
+		}
+	}
+	return true
+}
+
+// optionWord removes one layer of shell quoting from each literal part.
+// Keep expansions in the word so an unknown suffix never becomes an exact
+// match and an inline option like --cacert="$file" still overrides its predecessor.
+func optionWord(arg ast.Expression) string {
+	switch n := arg.(type) {
+	case *ast.ConcatenatedExpression:
+		var word strings.Builder
+		for _, part := range n.Parts {
+			word.WriteString(optionWord(part))
+		}
+		return word.String()
+	case *ast.StringLiteral:
+		word := n.Value
+		if strings.HasPrefix(word, "$'") {
+			word = word[1:]
+		}
+		if len(word) >= 2 && (word[0] == '\'' || word[0] == '"') && word[len(word)-1] == word[0] {
+			return word[1 : len(word)-1]
+		}
+	case *ast.Identifier:
+		if len(n.Value) == 2 && n.Value[0] == '\\' {
+			return n.Value[1:]
+		}
+	}
+	return arg.String()
 }
