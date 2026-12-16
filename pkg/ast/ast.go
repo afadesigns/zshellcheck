@@ -463,6 +463,10 @@ type ArrayAccess struct {
 	// Katas use it to tell a word-splitting expansion (`${(f)x}`) from a
 	// plain one (`${x}`), which otherwise parse to the same shape.
 	Flags string
+	// Guarded reports whether this expansion uses the :? operator.
+	Guarded bool
+	// Split records an explicit = preflag. Word splitting follows the guard.
+	Split bool
 }
 
 func (aa *ArrayAccess) expressionNode()               {}

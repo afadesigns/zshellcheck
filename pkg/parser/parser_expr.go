@@ -36,6 +36,12 @@ var arithKeywordTokens = map[token.Type]struct{}{
 }
 
 func (p *Parser) parseExpression(precedence int) ast.Expression {
+	return p.parseExpressionUntil(precedence, token.SEMICOLON)
+}
+
+// parseExpressionUntil leaves the outer delimiter for the caller.
+// Recursive operands and grouped expressions keep their own delimiters.
+func (p *Parser) parseExpressionUntil(precedence int, stop token.Type) ast.Expression {
 	// In arithmetic a reserved word in operand position is a variable
 	// name, not a control-flow keyword or a terminator. Parse it as an
 	// identifier and run the infix chain so `(( done = 1 ))` reads as an
@@ -43,7 +49,7 @@ func (p *Parser) parseExpression(precedence int) ast.Expression {
 	if p.inArithmetic {
 		if _, kw := arithKeywordTokens[p.curToken.Type]; kw {
 			tok := p.curToken
-			return p.parseInfixChain(&ast.Identifier{Token: tok, Value: tok.Literal}, precedence)
+			return p.parseInfixChain(&ast.Identifier{Token: tok, Value: tok.Literal}, precedence, stop)
 		}
 	}
 	if _, hit := expressionTerminators[p.curToken.Type]; hit {
@@ -61,14 +67,14 @@ func (p *Parser) parseExpression(precedence int) ast.Expression {
 		p.noPrefixParseFnError(p.curToken.Type)
 		return nil
 	}
-	return p.parseInfixChain(prefix(), precedence)
+	return p.parseInfixChain(prefix(), precedence, stop)
 }
 
 // parseInfixChain folds infix operators onto leftExp until precedence or a
 // syntactic boundary stops it. Shared by the prefix-dispatch path and the
 // arithmetic-keyword-as-identifier path in parseExpression.
-func (p *Parser) parseInfixChain(leftExp ast.Expression, precedence int) ast.Expression {
-	for !p.peekTokenIs(token.SEMICOLON) && precedence < p.peekPrecedence() {
+func (p *Parser) parseInfixChain(leftExp ast.Expression, precedence int, stop token.Type) ast.Expression {
+	for !p.peekTokenIs(stop) && precedence < p.peekPrecedence() {
 		if p.expressionInfixShouldBreak() {
 			break
 		}
@@ -715,16 +721,15 @@ func (p *Parser) parseArrayAccess() ast.Expression {
 	exp := &ast.ArrayAccess{Token: p.curToken}
 	exp.Flags = p.consumeArrayAccessFlags()
 	hasLengthOp := p.consumeLengthOp()
-	p.consumePreflags()
+	exp.Split = p.consumePreflags()
 
-	subjectWasNested := false
+	subject := p.peekToken
 	if p.subjectIsEmpty() {
 		exp.Left = nil
 	} else {
 		// A nested `${INNER}` subject leaves curToken on the inner's
 		// RBRACE. Track that so the early-return below doesn't fire
 		// and skip the outer's modifier tail (`${${INNER}MOD}`).
-		subjectWasNested = p.peekTokenIs(token.DollarLbrace)
 		p.nextToken()
 		exp.Left, exp.Index = p.parseArrayAccessSubject()
 	}
@@ -754,10 +759,11 @@ func (p *Parser) parseArrayAccess() ast.Expression {
 	// inner ArrayAccess already left curToken on its close `}`
 	// while the outer's close is the next `}` (peek RBRACE), and
 	// we still need expectPeek(RBRACE) to advance.
-	if p.curTokenIs(token.RBRACE) && !p.peekTokenIs(token.RBRACE) && !subjectWasNested {
+	if p.curTokenIs(token.RBRACE) && !p.peekTokenIs(token.RBRACE) && subject.Type != token.DollarLbrace {
 		return exp
 	}
 	if !p.peekTokenIs(token.RBRACE) {
+		exp.Guarded = p.consumeArrayAccessGuard(subject)
 		p.consumeArrayAccessModifierTail()
 	}
 	if !p.expectPeek(token.RBRACE) {
@@ -796,11 +802,19 @@ func (p *Parser) consumeLengthOp() bool {
 
 // consumePreflags drains Zsh single-character pre-flags `=`, `~`, `^`
 // that precede the subject inside `${ … }`.
-func (p *Parser) consumePreflags() {
+func (p *Parser) consumePreflags() bool {
+	var split bool
 	for p.peekTokenIs(token.ASSIGN) || p.peekTokenIs(token.TILDE) ||
 		p.peekTokenIs(token.CARET) || p.peekTokenIs(token.EQ) {
 		p.nextToken()
+		switch p.curToken.Type {
+		case token.ASSIGN:
+			split = true
+		case token.EQ:
+			split = false
+		}
 	}
+	return split
 }
 
 // subjectIsEmpty reports whether the upcoming token starts a modifier
@@ -877,6 +891,25 @@ func (p *Parser) subjectIsSpecialName() bool {
 	return p.curTokenIs(token.VARIABLE) || p.curTokenIs(token.INT) ||
 		p.curTokenIs(token.ASTERISK) || p.curTokenIs(token.QUESTION) ||
 		p.curTokenIs(token.MINUS) || p.curTokenIs(token.BANG)
+}
+
+// The lexer joins a trailing colon to a name (dir:) but emits a separate
+// token after an index or positional parameter. Only the first modifier
+// counts. Ignore :? inside a default, replacement or nested expansion.
+func (p *Parser) consumeArrayAccessGuard(subject token.Token) bool {
+	name := subject.Literal
+	switch {
+	case p.peekTokenIs(token.COLON) && !p.peekToken.HasPrecedingSpace:
+		p.nextToken()
+	case p.curTokenIs(token.IDENT) && strings.HasSuffix(name, ":"):
+		name = strings.TrimSuffix(name, ":")
+	default:
+		return false
+	}
+	if subject.Type == token.IDENT && strings.ContainsAny(name, ":/-") {
+		return false
+	}
+	return p.peekTokenIs(token.QUESTION) && !p.peekToken.HasPrecedingSpace
 }
 
 func (p *Parser) consumeArrayAccessModifierTail() {
@@ -1472,7 +1505,9 @@ func (p *Parser) parseIndexExpression(left ast.Expression) ast.Expression {
 	if p.curTokenIs(token.LPAREN) {
 		return p.parseFlaggedSubscript(exp)
 	}
-	p.parseArithmeticSubscript(exp)
+	if p.parseArithmeticSubscript(exp) {
+		return exp
+	}
 	// parseArithmeticSubscript already advanced onto the closing `]` when
 	// the subscript body consumed it — either a `${arr[1]}` whose `]` is
 	// followed by `}`, or a glob bracket class `a[[:alpha:]]` whose inner
@@ -1527,19 +1562,89 @@ func (p *Parser) parseFlaggedSubscript(exp *ast.IndexExpression) ast.Expression 
 	return exp
 }
 
-// parseArithmeticSubscript parses the arithmetic body of a regular
-// `arr[expr]` or slice `arr[a,b]` subscript, leaving curToken on the
-// last consumed token.
-func (p *Parser) parseArithmeticSubscript(exp *ast.IndexExpression) {
+// A comma in the outer subscript separates range endpoints. Nested
+// expressions still use the ordinary arithmetic comma operator.
+// Return true when a pattern consumes the rest of the subscript.
+func (p *Parser) parseArithmeticSubscript(exp *ast.IndexExpression) bool {
 	prev := p.inArithmetic
 	p.inArithmetic = true
-	exp.Index = p.parseExpression(LOWEST)
-	p.inArithmetic = prev
-	for p.peekTokenIs(token.COMMA) {
-		p.nextToken()
-		p.nextToken()
-		_ = p.parseExpression(LOWEST)
+	defer func() { p.inArithmetic = prev }()
+
+	exp.Index = p.parseExpressionUntil(LOWEST, token.COMMA)
+	if !p.peekTokenIs(token.COMMA) {
+		return false
 	}
+	p.nextToken()
+	slice := &ast.InfixExpression{Token: p.curToken, Operator: ",", Left: exp.Index}
+	exp.Index = slice
+	p.nextToken()
+	if p.curTokenIs(token.LPAREN) && !p.curToken.HasPrecedingSpace {
+		group := p.parseGroupedExpression()
+		if p.peekTokenIs(token.LPAREN) && !p.peekToken.HasPrecedingSpace && isSubscriptSearch(group) {
+			slice.Right = p.parseSubscriptPattern(group)
+			return true
+		}
+		slice.Right = p.parseInfixChain(group, LOGICAL, token.SEMICOLON)
+	} else {
+		slice.Right = p.parseExpression(LOGICAL)
+	}
+	exp.Index = p.parseInfixChain(slice, LOWEST, token.SEMICOLON)
+	return false
+}
+
+func isSubscriptSearch(expr ast.Expression) bool {
+	group, ok := expr.(*ast.GroupedExpression)
+	if !ok {
+		return false
+	}
+	flags, ok := group.Expression.(*ast.Identifier)
+	return ok && strings.ContainsAny(flags.Value, "iIrRkK") &&
+		strings.Trim(flags.Value, "iIrRkKwpfe") == ""
+}
+
+// A reverse search such as (i)(-|--) ends at the outer bracket. Keep
+// its pattern opaque, including alternatives and nested bracket classes.
+func (p *Parser) parseSubscriptPattern(flags ast.Expression) ast.Expression {
+	start := flags.TokenLiteralNode()
+	var pattern strings.Builder
+	pattern.WriteString(flags.String())
+	parens, brackets, braces := 0, 0, 0
+	for !p.peekTokenIs(token.EOF) {
+		switch p.peekToken.Type {
+		case token.LPAREN, token.DOLLAR_LPAREN:
+			parens++
+		case token.RPAREN:
+			parens--
+		case token.LBRACKET:
+			brackets++
+		case token.RBRACKET:
+			if brackets == 0 {
+				if parens != 0 {
+					p.peekError(token.RPAREN)
+				}
+				if braces != 0 {
+					p.peekError(token.RBRACE)
+				}
+				p.nextToken()
+				start.Type = token.STRING
+				start.Literal = pattern.String()
+				return &ast.StringLiteral{Token: start, Value: start.Literal}
+			}
+			brackets--
+		case token.DollarLbrace, token.LBRACE:
+			braces++
+		case token.RBRACE:
+			if braces == 0 {
+				p.peekError(token.RBRACKET)
+				return nil
+			}
+			braces--
+		}
+		p.nextToken()
+		pattern.WriteString(p.curToken.Literal)
+	}
+	p.peekError(token.RBRACKET)
+	return nil
 }
 
 // drainSubscriptBody walks forward to the matching `]`, tolerating
