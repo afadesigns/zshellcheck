@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-16
+
+### Fixed
+
+- The parser accepts grouped alternatives in a reverse-search subscript such as `args=(${@[1,(i)(-|--)]})`.
+  It keeps the following commands and pipelines intact.
+- ZC1083 recognizes a range within a single brace pair.
+  Prompt colors and unrelated ellipses no longer trigger the diagnostic.
+- ZC1051, ZC1059 and ZC1136 respect `${name:?}` in `rm` arguments.
+  The fixer leaves protected arguments alone and still checks other arguments.
+- ZC1075 recognizes a nonempty guard on an array element.
+- ZC1523 checks the extraction mode and destination of `tar`.
+  ZC1562 stops at the child command of `env`.
+  ZC1661 and ZC1835 account for option values and overrides in `curl` and `smartctl`.
+- Registered fixes reject typed nil nodes before reading their fields.
+- The download installer reads the release tag independently of the display name and handles large responses.
+
+### Security
+
+- CI and release builds use Go 1.27.5.
+  CI checks Go toolchain consistency.
+  OSV-Scanner runs on pull requests and pushes to `main`.
+
 ## [1.8.0] - 2026-09-20
 
 ### Added
