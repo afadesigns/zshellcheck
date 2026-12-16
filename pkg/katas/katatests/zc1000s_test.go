@@ -2166,6 +2166,34 @@ func TestZC1051(t *testing.T) {
 	}
 }
 
+func TestZC1051RmParameterGuards(t *testing.T) {
+	tests := []struct {
+		input string
+		want  int
+	}{
+		{`rm -rf ${temp_file:?}`, 0},
+		{`rm -rf ${temp_file:?missing path}`, 0},
+		{`rm -rf ${=dir:?}`, 1},
+		{`rm -rf ${==dir:?}`, 0},
+		{`rm -rf ${(f)dir:?}`, 1},
+		{`rm -rf ${(q)dir:?}`, 0},
+		{`rm -rf ${files[1]:?}`, 0},
+		{`rm -rf ${temp_file}`, 1},
+		{`rm -rf ${temp_file?unset}`, 1},
+		{`rm -rf ${temp_file:-${fallback:?}}`, 1},
+		{`rm -rf ${temp_file:?} ${other}`, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			for _, id := range []string{"ZC1051", "ZC1059", "ZC1136"} {
+				if got := testutil.Check(tt.input, id); len(got) != tt.want {
+					t.Errorf("%s: got %d findings, want %d", id, len(got), tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestZC1052(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -2666,6 +2694,32 @@ func TestZC1059(t *testing.T) {
 			violations := testutil.Check(tt.input, "ZC1059")
 			testutil.AssertViolations(t, tt.input, violations, tt.expected)
 		})
+	}
+}
+
+func TestZC1059QuotedParameterGuards(t *testing.T) {
+	tests := []struct {
+		input string
+		want  int
+	}{
+		{`rm "${temp_file:?}"`, 0},
+		{`rm "${=dir:?}"`, 1},
+		{`rm "${==dir:?}"`, 0},
+		{`rm "${files[1]:?}"`, 0},
+		{`rm "${temp_file:?missing ${item:-${fallback}}}"`, 0},
+		{`rm "${temp_file:?${message:-${fallback}}}${other}"`, 1},
+		{`rm "${temp_file:?missing ${item}}"`, 0},
+		{`rm "$file"`, 1},
+		{`rm "${temp_file:?missing path}"`, 0},
+		{`rm "${temp_file}"`, 1},
+		{`rm "${temp_file?unset}"`, 1},
+		{`rm "${temp_file:-${fallback:?}}"`, 1},
+		{`rm "${temp_file:?}${other}"`, 1},
+	}
+	for _, tt := range tests {
+		if got := testutil.Check(tt.input, "ZC1059"); len(got) != tt.want {
+			t.Errorf("%s: got %d findings, want %d", tt.input, len(got), tt.want)
+		}
 	}
 }
 
@@ -3524,6 +3578,11 @@ func TestZC1075(t *testing.T) {
 					Column:  4,
 				},
 			},
+		},
+		{
+			name:     "guarded array element cannot elide",
+			input:    `print ${files[1]:?}`,
+			expected: []katas.Violation{},
 		},
 		{
 			name:     "quoted array access",

@@ -1393,7 +1393,6 @@ zsh-dircolors-solarized/zsh-dircolors-solarized.zsh	ZC1643	1
 zsh-edit/run-tests.zsh	ZC1044	1
 zsh-edit/run-tests.zsh	ZC1075	1
 zsh-edit/zsh-edit.plugin.zsh	ZC1031	1
-zsh-eza/tests/setup.zsh	ZC1059	2
 zsh-fzf-history-search/zsh-fzf-history-search.zsh	ZC1010	3
 zsh-fzf-history-search/zsh-fzf-history-search.zsh	ZC1043	7
 zsh-fzf-history-search/zsh-fzf-history-search.zsh	ZC1073	3

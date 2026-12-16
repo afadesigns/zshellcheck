@@ -1788,6 +1788,30 @@ func init() {
 	})
 }
 
+// A guarded directory can have a literal suffix. Check the rest of the
+// same word too, since another expansion can still be empty.
+func zc1136UnguardedPath(arg ast.Expression) bool {
+	switch n := arg.(type) {
+	case *ast.ArrayAccess:
+		return !rmHasEffectiveGuard(n)
+	case *ast.ConcatenatedExpression:
+		if !strings.HasPrefix(n.String(), "$") {
+			return false
+		}
+		for _, part := range n.Parts {
+			if quoted, ok := part.(*ast.StringLiteral); ok && rmUnguardedQuotedParameter(quoted.Value) {
+				return true
+			}
+			if zc1136UnguardedPath(part) {
+				return true
+			}
+		}
+		return false
+	default:
+		return strings.HasPrefix(arg.String(), "$")
+	}
+}
+
 func checkZC1136(node ast.Node) []Violation {
 	cmd, ok := node.(*ast.SimpleCommand)
 	if !ok {
@@ -1812,10 +1836,8 @@ func checkZC1136(node ast.Node) []Violation {
 		return nil
 	}
 
-	// Check if any argument is a bare variable (unprotected)
 	for _, arg := range cmd.Arguments {
-		val := arg.String()
-		if len(val) > 0 && val[0] == '$' {
+		if zc1136UnguardedPath(arg) {
 			return []Violation{{
 				KataID: "ZC1136",
 				Message: "Avoid `rm -rf $var` without safeguards. Use `rm -rf ${var:?}` " +
