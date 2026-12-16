@@ -4,6 +4,7 @@ package katas
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 
 	"github.com/afadesigns/zshellcheck/pkg/ast"
@@ -99,6 +100,16 @@ func NewKatasRegistry() *KatasRegistry {
 func (kr *KatasRegistry) RegisterKata(nodeType ast.Node, kata Kata) {
 	if kata.Severity == "" {
 		kata.Severity = SeverityWarning
+	}
+	if fix := kata.Fix; fix != nil {
+		// A typed nil passes a type assertion but has no fields to inspect.
+		// Keep plain nil available to fixes that only need source offsets.
+		kata.Fix = func(node ast.Node, v Violation, source []byte) []FixEdit {
+			if ptr := reflect.ValueOf(node); ptr.Kind() == reflect.Pointer && ptr.IsNil() {
+				return nil
+			}
+			return fix(node, v, source)
+		}
 	}
 	key := fmt.Sprintf("%T", nodeType)
 	kr.KatasByType[key] = append(kr.KatasByType[key], kata)
