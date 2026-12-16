@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +36,43 @@ func TestDownloadedInstallation(t *testing.T) {
 				"PATH="+toolsDir+string(os.PathListSeparator)+os.Getenv("PATH"), "INSTALL_FIXTURE="+dir)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("download installation: %v\n%s", err, out)
+			}
+			assertInstalledFiles(t, dir, files)
+		})
+	}
+}
+
+func TestLatestDownloadVersion(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires an unprivileged Unix account")
+	}
+	installer, err := filepath.Abs("../../install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fallback := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tags=%t", fallback), func(t *testing.T) {
+			dir := t.TempDir()
+			files := releaseFixtureFiles(t, false)
+			makeReleaseArchive(t, dir, files)
+			tools := installerTools(t, dir)
+			// A release title can appear before the tag. Keep the response larger than a pipe buffer.
+			body := "{\n  \"name\": \"Release\",\n  \"tag_name\": \"v0.0.0\",\n  \"body\": \"" +
+				strings.Repeat("x", 256*1024) + "\"\n}\n200"
+			if fallback {
+				body = "{}\n404"
+			}
+			writeTestFile(t, filepath.Join(dir, "latest"), body)
+			cmd := exec.Command("bash", installer, "-y", "-v", "latest")
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "HOME="+dir, "SHELL=/bin/sh", "TMPDIR="+dir,
+				"PATH="+tools+string(os.PathListSeparator)+os.Getenv("PATH"), "INSTALL_FIXTURE="+dir)
+			out, err := cmd.CombinedOutput()
+			if err != nil || !bytes.Contains(out, []byte("v0.0.0")) {
+				t.Fatalf("latest installation failed: %v\n%s", err, out)
+			}
+			if usedTags := bytes.Contains(out, []byte("Falling back to latest git tag")); usedTags != fallback {
+				t.Fatalf("tags fallback = %t, want %t", usedTags, fallback)
 			}
 			assertInstalledFiles(t, dir, files)
 		})
@@ -87,8 +125,10 @@ func installerTools(t *testing.T, dir string) string {
 		"uname": "#!/bin/sh\ncase $1 in -s) echo Linux;; -m) echo x86_64;; *) exit 1;; esac\n",
 		"curl": `#!/bin/sh
 case $4 in
-    */checksums.txt) cp "$INSTALL_FIXTURE/checksums.txt" "$3" ;;
-    */zshellcheck_Linux_x86_64.tar.gz) cp "$INSTALL_FIXTURE/zshellcheck_Linux_x86_64.tar.gz" "$3" ;;
+    */releases/latest) cat "$INSTALL_FIXTURE/latest" ;;
+    */tags) printf '[{"name":"v0.0.0"},{"name":"v0.0.1"}]\n200' ;;
+    */v0.0.0/checksums.txt) cp "$INSTALL_FIXTURE/checksums.txt" "$3" ;;
+    */v0.0.0/zshellcheck_Linux_x86_64.tar.gz) cp "$INSTALL_FIXTURE/zshellcheck_Linux_x86_64.tar.gz" "$3" ;;
     *) exit 22 ;;
 esac
 `,

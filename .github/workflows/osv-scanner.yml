@@ -3,15 +3,8 @@ name: OSV-Scanner
 on:
   push:
     branches: [main]
-    paths:
-      - 'go.mod'
-      - 'go.sum'
-      - '.github/workflows/osv-scanner.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'go.mod'
-      - 'go.sum'
   schedule:
     # Daily vuln sweep
     - cron: '15 3 * * *'

@@ -4,7 +4,7 @@ builds:
   - main: ./cmd/zshellcheck
     env:
       - CGO_ENABLED=0
-      - GOTOOLCHAIN=go1.27.1
+      - GOTOOLCHAIN=go1.27.5
     goos:
       - linux
       - windows

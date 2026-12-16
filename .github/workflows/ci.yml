@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
           cache: true
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -58,8 +58,8 @@ jobs:
         run: |
           missing=0
           while IFS= read -r f; do
-            head -2 "$f" | grep -q "SPDX-License-Identifier: MIT" || { echo "::error file=$f::missing SPDX header"; missing=$((missing+1)); }
-            head -3 "$f" | grep -q "Copyright the ZShellCheck contributors" || { echo "::error file=$f::missing copyright"; missing=$((missing+1)); }
+            [[ $(sed -n '1p' "$f") == '// SPDX-License-Identifier: MIT' ]] || { echo "::error file=$f::missing SPDX header"; missing=$((missing+1)); }
+            [[ $(sed -n '2p' "$f") == '// Copyright the ZShellCheck contributors.' ]] || { echo "::error file=$f::missing copyright"; missing=$((missing+1)); }
           done < <(git ls-files '*.go')
           [[ $missing -eq 0 ]]
       - name: pkg/katas/ directory cap (GitHub UI 1000-entry limit)
@@ -69,11 +69,9 @@ jobs:
           [[ $n -lt 1000 ]] || { echo "::error::pkg/katas/ has $n entries — GitHub web UI truncates at 1000. Re-run scripts/consolidate-katas-source.py."; exit 1; }
       - name: Dependency freshness (libraries.io)
         run: |
-          out=$(go list -m -u all 2>/dev/null | grep -v "^github.com/afadesigns/zshellcheck" | grep -E "\[v[^]]+\]" || true)
-          if [[ -n "$out" ]]; then
-            echo "::warning::go modules with newer versions available:"
-            echo "$out"
-          fi
+          modules=$(go list -m -u all)
+          test -n "$modules"
+          awk '/\[v[^]]+\]/{print; stale=1} END{exit stale}' <<< "$modules"
 
   parser-compat:
     name: Corpus parse + findings sweep
@@ -86,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
           cache: true
       - name: Build zshellcheck
         run: go build -o zshellcheck ./cmd/zshellcheck
@@ -148,7 +146,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
           cache: true
           cache-dependency-path: go.sum
       - name: Build
@@ -223,7 +221,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
           cache: true
           cache-dependency-path: go.sum
       - name: Fuzz Lexer
@@ -243,7 +241,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
           cache: true
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.7.0
@@ -261,7 +259,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
           cache: true
       - name: Build
         run: go build -v ./cmd/zshellcheck

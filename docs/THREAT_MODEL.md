@@ -64,7 +64,7 @@ Archives, packages, archive SBOMs, and checksums are covered; container publicat
 | `-fix` corrupts user files | Fixes are byte-exact, idempotent, and context-free per kata. Preview with `-diff` and `-dry-run` before write. Multi-pass cap prevents oscillation. |
 | MITM on install script | Install scripts are served over HTTPS. The POSIX installer uses available SHA-256 checksums; signature verification is a separate manual step. |
 | Compromised release artefact | Archive signatures and isolated build provenance bind release files to the reviewed workflows. Publication requires matching checksums and verified signer/source identities. |
-| Dependency hijack | `go.mod` and `go.sum` pin every direct and transitive module. Dependabot opens PRs for security advisories. OSV-Scanner runs on every PR. |
+| Dependency hijack | `go.mod` and `go.sum` pin every direct and transitive module. Dependabot checks for eligible security updates. OSV-Scanner runs on pull requests, main pushes and a daily schedule. |
 | Malicious GitHub Action | Every third-party action is pinned to a 40-char commit SHA, never a tag. `actionlint` validates workflow syntax; CodeQL scans every push. |
 | Leaked credential | Repository has GitHub Secret Scanning and Push Protection enabled. The trace-hygiene rule blocks credential-shaped patterns at write time. |
 | Stolen signing key | Releases use cosign keyless OIDC; there is no long-lived signing key to steal. Each signature is bound to a single workflow run. |
@@ -82,9 +82,10 @@ The eight Saltzer/Schroeder principles, ordered as in the original paper, with t
    The parser refuses every byte it does not have a grammar rule for.
    No bypass path between lexer and kata registry.
 4. **Open design.**
-   MIT-licensed, public source, every kata is a single Go file readable by any user.
+   The MIT-licensed source groups rules by identifier range.
 5. **Separation of privilege.**
-   The release pipeline requires both a GPG-signed tag and a passing cosign keyless flow.
+   The maintainer verifies the signed release tag before pushing it.
+   The build uses keyless cosign signatures and an isolated provenance signer.
 6. **Least privilege.**
    The binary runs as the invoking user, never escalates.
    The `GITHUB_TOKEN` in workflows uses minimum-necessary scopes per job.
@@ -130,6 +131,7 @@ Each review re-walks the threats table, the trust boundaries, and the CWE/SANS-T
 
 | Date | Scope | Reviewer | Notes |
 | :--- | :--- | :--- | :--- |
+| 2026-12-16 | Go toolchain and installer metadata. | Andreas Fahl (@afadesigns) | CI checks toolchain parity and module freshness. The installer reads the release tag independently of the display name. |
 | 2026-09-20 | Release provenance and publication boundary. | Andreas Fahl (@afadesigns) | Provenance signing runs without source checkout or build hooks. Only checksum subjects cross from the build job. File publication requires digest and signer/source identity verification. Container signatures remain separate. |
 | 2026-09-19 | Completion export, downloaded support files, and scan failure handling. | Andreas Fahl (@afadesigns) | Completion export uses embedded bytes. The POSIX installer extracts only named support files. Incomplete scans cannot replace baselines. The description of optional POSIX checksum verification matches the installer. |
 | 2026-04-26 | Full review against the OpenSSF Best Practices gold criteria. Threat model, trust boundaries, secure-design principles, and CWE/SANS Top 25 mapping re-walked end-to-end. CodeQL, gosec, govulncheck, OSV-Scanner, and golangci-lint clean on `main` at commit `aefcedc`. Fuzz-nightly green. | Andreas Fahl (@afadesigns) | Initial review. No outstanding issues. |
