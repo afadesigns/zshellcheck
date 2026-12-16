@@ -169,6 +169,21 @@ else:
         self.env["HEAD_SHA"] = "invalid"
         self.assertNotEqual(self.run_step(script).returncode, 0)
 
+    def test_release_cache_policy(self):
+        workflows = ROOT / ".github/workflows"
+        build = (workflows / "release-build.yml").read_text()
+        signer = (workflows / "release-provenance.yml").read_text()
+        for text in (build, signer):
+            self.assertNotIn("actions/cache", text)
+        for action, setting in (("actions/setup-go", "cache"),
+                                ("docker/setup-qemu-action", "cache-image"),
+                                ("docker/setup-buildx-action", "cache-binary")):
+            with self.subTest(action=action):
+                steps = [block for block in build.split("\n      - ")
+                         if "uses: " + action + "@" in block]
+                self.assertEqual(len(steps), 1)
+                self.assertIn("          " + setting + ": false", steps[0].splitlines())
+
     def test_go_toolchain_matches_module(self):
         version, = (line.split()[1] for line in (ROOT / "go.mod").read_text().splitlines()
                     if line.startswith("go "))
