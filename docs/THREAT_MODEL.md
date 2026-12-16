@@ -133,6 +133,7 @@ Each review re-walks the threats table, the trust boundaries, and the CWE/SANS-T
 
 | Date | Scope | Reviewer | Notes |
 | :--- | :--- | :--- | :--- |
+| 2026-12-16 | Release build inputs. | Andreas Fahl (@afadesigns) | Go, QEMU and Buildx setup explicitly disable workflow cache reuse. The signer consumes only validated checksum subjects. |
 | 2026-12-16 | Source and tag signatures. | Andreas Fahl (@afadesigns) | Separate review applies to the final revision. SSH signs annotated release tags. Artifact signing and provenance retain separate identities. |
 | 2026-12-16 | Pull request labeling. | Andreas Fahl (@afadesigns) | Only a single matching open pull request against main receives labels. The job checks the source repository, branch and head commit and never checks out pull request code. |
 | 2026-12-16 | Go toolchain and installer metadata. | Andreas Fahl (@afadesigns) | CI checks toolchain parity and module freshness. The installer reads the release tag independently of the display name. |
