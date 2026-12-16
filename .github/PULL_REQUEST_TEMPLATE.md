@@ -25,7 +25,7 @@ Closes # (issue)
 - [ ] `go test -count=1 ./...` passes locally.
 - [ ] `golangci-lint run ./...` clean.
 - [ ] Relevant documentation updated (`README.md`, `docs/USER_GUIDE.md`, `docs/DEVELOPER.md`, `CHANGELOG.md`).
-- [ ] Commits are GPG-signed.
+- [ ] Commits are signed and include the DCO sign-off.
 
 ## For new katas
 
