@@ -1548,6 +1548,11 @@ func TestZC1136(t *testing.T) {
 			expected: []katas.Violation{},
 		},
 		{
+			name:     "valid rm -fr with a guarded directory",
+			input:    `rm -fr ${dir:?}/build`,
+			expected: []katas.Violation{},
+		},
+		{
 			name:  "invalid rm -rf with variable",
 			input: `rm -rf $dir`,
 			expected: []katas.Violation{
@@ -1566,6 +1571,38 @@ func TestZC1136(t *testing.T) {
 			violations := testutil.Check(tt.input, "ZC1136")
 			testutil.AssertViolations(t, tt.input, violations, tt.expected)
 		})
+	}
+}
+
+func TestZC1136MixedPath(t *testing.T) {
+	tests := []struct {
+		input string
+		want  int
+	}{
+		{`rm -rf ${dir:?}/${other}`, 1},
+		{`rm -rf ${dir}/${other:?}`, 1},
+		{`rm -rf ${dir:?}/"$name"`, 1},
+		{`rm -rf ${dir:?}/"${name}"`, 1},
+		{`rm -rf ${dir:?}"/$name"`, 1},
+		{`rm -rf ${dir:?}"/${name}"`, 1},
+		{`rm -rf ${dir:?}/"${name}/"*`, 1},
+		{`rm -rf ${dir:?}"/${name:?}"`, 0},
+		{`rm -rf ${dir:?}/"${name:?}/"*`, 0},
+		{`rm -rf ${dir:?}"/${name:?}/${other}"`, 1},
+		{`rm -rf ${dir:?}"/${name:?}/${other:?}"`, 0},
+		{`rm -rf ${dir:?}"/\$name"`, 0},
+		{`rm -rf ${dir:?}/"${name:?}"`, 0},
+		{`rm -rf ${dir:?}/"${name:?missing ${file:-${fallback}}}"`, 0},
+		{`rm -rf ${=dir:?}/foo`, 1},
+		{`rm -rf ${==dir:?}/foo`, 0},
+		{`rm -rf ${(s: :)dir:?}/foo`, 1},
+		{`rm -rf ${dir:?}/${other:?}`, 0},
+		{`rm -rf build/${other:?}`, 0},
+	}
+	for _, tt := range tests {
+		if got := testutil.Check(tt.input, "ZC1136"); len(got) != tt.want {
+			t.Errorf("%s: got %d findings, want %d", tt.input, len(got), tt.want)
+		}
 	}
 }
 

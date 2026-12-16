@@ -264,6 +264,17 @@ func TestFixIntegration_ZC1051_RmQuotedStaysIdempotent(t *testing.T) {
 	}
 }
 
+func TestFixIntegration_ZC1051_RmParameterGuards(t *testing.T) {
+	src := `rm -rf ${temp_file:?} ${other}`
+	want := `rm -rf ${temp_file:?} "${other}"`
+	if got := runFix(t, src); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := runFix(t, want); got != want {
+		t.Errorf("second pass changed guarded argument: %q", got)
+	}
+}
+
 func TestFixIntegration_ZC1062_EgrepToGrepE(t *testing.T) {
 	src := "egrep pattern file\n"
 	want := "grep -E pattern file\n"

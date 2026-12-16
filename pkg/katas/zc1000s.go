@@ -3470,6 +3470,11 @@ func offsetLineColZC1051(source []byte, offset int) (int, int) {
 	return line, col
 }
 
+// Splitting can remove a whitespace-only path after :? accepts its value.
+func rmHasEffectiveGuard(param *ast.ArrayAccess) bool {
+	return param.Guarded && !param.Split && !zc1075HasSplitFlag(param.Flags)
+}
+
 func checkZC1051(node ast.Node) []Violation {
 	cmd, ok := node.(*ast.SimpleCommand)
 	if !ok {
@@ -3501,7 +3506,7 @@ func checkZC1051(node ast.Node) []Violation {
 			// ${var[...]} unquoted: an empty element is elided, changing
 			// what rm targets. Default Zsh does not split or glob the
 			// expansion; the hazard is the empty/unset value, not globbing.
-			isUnquoted = true
+			isUnquoted = !rmHasEffectiveGuard(n)
 		case *ast.DollarParenExpression:
 			// $(...)
 			isUnquoted = true
@@ -4417,26 +4422,9 @@ func checkZC1059(node ast.Node) []Violation {
 				isUnsafeVar = true // $VAR
 			}
 		case *ast.ArrayAccess:
-			// ${VAR}. Check if it has modifiers?
-			// Parser for ArrayAccess currently parses ${VAR} as ArrayAccess with Index=nil.
-			// It does NOT parse modifiers like :?.
-			// If the source has ${VAR:?}, the parser might fail or parse differently?
-			// Current parser implementation for ArrayAccess:
-			// Expects IDENT. Then optional [index]. Then }.
-			// It does NOT handle : modifiers.
-			// So ${VAR:?} would likely fail parsing or be parsed incorrectly.
-			// If parser fails, we can't check it.
-			// Assuming parser parses simple ${VAR}, we flag it.
-			isUnsafeVar = true
+			isUnsafeVar = !rmHasEffectiveGuard(n)
 		case *ast.StringLiteral:
-			// "$VAR".
-			// If value is exactly "$VAR" or "${VAR}".
-			// If value contains other things, it's safer (e.g. "$VAR/foo").
-			// But "$VAR/" is dangerous too if VAR is empty.
-			// For now, focus on exact variable.
-			if isSimpleVariableString(n.Value) {
-				isUnsafeVar = true
-			}
+			isUnsafeVar = zc1059UnguardedString(n.Value)
 		}
 
 		if isUnsafeVar {
@@ -4453,31 +4441,57 @@ func checkZC1059(node ast.Node) []Violation {
 	return violations
 }
 
-func isSimpleVariableString(s string) bool {
-	// Check if string is "$VAR" or "${VAR}" (quoted)
-	// Quotes are included in StringLiteral value.
-	// "$VAR" -> len >= 4. e.g. "$V"
-	if len(s) < 4 {
+// ZC1059 checks quoted arguments that begin with an expansion.
+func zc1059UnguardedString(s string) bool {
+	if !strings.HasPrefix(s, `"$`) || (strings.HasPrefix(s, `"${`) && !strings.HasSuffix(s, `}"`)) {
 		return false
 	}
-	if s[0] != '"' || s[len(s)-1] != '"' {
+	return rmUnguardedQuotedParameter(s)
+}
+
+// Double quotes keep the whole word in a single string token. Skip each
+// complete guard, including its message, before checking the next expansion.
+var rmQuotedGuard = regexp.MustCompile(`^\$\{(?:==)?\w+(?:\[[^\]]+\])?:\?`)
+
+func rmUnguardedQuotedParameter(s string) bool {
+	if len(s) < 4 || s[0] != '"' || s[len(s)-1] != '"' {
 		return false
 	}
-	inner := s[1 : len(s)-1]
-	if len(inner) < 2 || inner[0] != '$' {
-		return false
-	}
-	// Check if rest is valid identifier char (naive)
-	// OR ${...}
-	if inner[1] == '{' {
-		// Must end with }
-		if inner[len(inner)-1] != '}' {
-			return false
+	for i := 1; i+2 < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+			continue
 		}
-		return true // Assume ${...}
+		if s[i] != '$' {
+			continue
+		}
+		if !rmQuotedGuard.MatchString(s[i:]) {
+			return true
+		}
+		end := quotedExpansionEnd(s, i+1)
+		if end < 0 {
+			return true
+		}
+		i = end - 1
 	}
-	// $VAR
-	return true
+	return false
+}
+
+// quotedExpansionEnd returns the byte after a balanced ${...} or $(...)
+// starting at the opening delimiter, or -1 for an incomplete expansion.
+func quotedExpansionEnd(s string, open int) int {
+	var scan unquotedArgScan
+	for i := open; i < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+			continue
+		}
+		scan.advance(s[i])
+		if scan.atTopLevel() {
+			return i + 1
+		}
+	}
+	return -1
 }
 
 func init() {
@@ -5749,10 +5763,10 @@ func zc1075FlagCommand(cmd *ast.SimpleCommand, arrays map[string]bool, violation
 
 // zc1075FlagArrayAccess flags a `${…}` expansion for elision unless it is
 // a form that never produces an empty word: one the parser cannot resolve
-// (Left nil), a `:-`/`:=`/`:+` default, a word-splitting flag, a width
-// modifier, or a whole-array expansion of a known array.
+// (Left nil), a `:?` guard, a `:-`/`:=`/`:+` default, a word-splitting
+// flag, a width modifier, or a whole-array expansion of a known array.
 func zc1075FlagArrayAccess(aa *ast.ArrayAccess, arrays map[string]bool, violations *[]Violation) {
-	if aa.Left == nil {
+	if aa.Left == nil || aa.Guarded {
 		return
 	}
 	if zc1075HasDefaultModifier(aa.Left) {
