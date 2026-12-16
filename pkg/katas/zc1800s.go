@@ -2227,47 +2227,53 @@ func zc1834SaturatingNetem(args []ast.Expression) string {
 func init() {
 	RegisterKata(ast.SimpleCommandNode, Kata{
 		ID:       "ZC1835",
-		Title:    "Warn on `smartctl -s off` — drive self-monitoring (SMART) disabled, silent failure",
+		Title:    "Warn on `smartctl -s off` — disabling SMART monitoring",
 		Severity: SeverityWarning,
-		Description: "`smartctl -s off DEV` tells the drive firmware to stop recording the SMART " +
-			"attribute counters that warn operators about pending failure — reallocated " +
-			"sectors, pending sectors, uncorrectable errors, temperature excursions. " +
-			"Rotating disks and SSDs both ship with the monitoring on; disabling it keeps " +
-			"`smartctl -H` reporting PASSED right up until the drive falls off the bus, so " +
-			"the periodic fleet health scan never escalates until data loss is already " +
-			"happening. Use `smartctl -s on DEV` (default) and configure `smartd.conf` for " +
-			"proactive alerts instead of muting the source.",
+		Description: "`smartctl -s off` requests that the device disable SMART. On supported " +
+			"devices this can make health information unavailable to monitoring tools. " +
+			"Keep SMART enabled if you rely on it for alerts.",
 		Check: checkZC1835,
 	})
 }
 
 func checkZC1835(node ast.Node) []Violation {
 	cmd, ok := node.(*ast.SimpleCommand)
-	if !ok {
+	if !ok || CommandIdentifier(cmd) != "smartctl" {
 		return nil
 	}
-	ident, ok := cmd.Name.(*ast.Identifier)
-	if !ok || ident.Value != "smartctl" {
-		return nil
+	opts := optionSpec{
+		shortFlags:  "ACHVXachix",
+		shortValues: "BFPSTbdfglnoqrstv",
+		longValue: func(name string) bool {
+			switch name {
+			case "--smart", "--set", "--get", "--quietmode", "--device", "--tolerance", "--badsum", "--report", "--nocheck",
+				"--offlineauto", "--saveauto", "--format", "--log", "--vendorattribute", "--firmwarebug", "--presets", "--drivedb", "--test":
+				return true
+			}
+			return false
+		},
 	}
-	args := cmd.Arguments
-	// smartctl documents the value inline: `--smart=off`.
-	for i := range args {
-		val, _ := FlagValueAt(args, i, "-s", "--smart")
-		if val == "off" {
-			return []Violation{{
-				KataID: "ZC1835",
-				Message: "`smartctl -s off` disables the drive's SMART attribute " +
-					"collection — `smartctl -H` keeps reporting PASSED until the " +
-					"disk falls off the bus. Leave it `on` and configure " +
-					"`smartd.conf` for proactive alerts.",
-				Line:   cmd.Token.Line,
-				Column: cmd.Token.Column,
-				Level:  SeverityWarning,
-			}}
+	var off bool
+	for name, value := range opts.scan(cmd.Arguments) {
+		// The short form also accepts --set requests. Unlike wcache,on,
+		// security-freeze takes no comma-separated value.
+		if name == "-s" && (value == "security-freeze" || strings.Contains(value, ",")) {
+			continue
+		}
+		if name == "--smart" || name == "-s" {
+			off = value == "off"
 		}
 	}
-	return nil
+	if !off {
+		return nil
+	}
+	return []Violation{{
+		KataID:  "ZC1835",
+		Message: "Avoid `smartctl -s off` if you rely on SMART monitoring. Disabling SMART can make drive health information unavailable.",
+		Line:    cmd.Token.Line,
+		Column:  cmd.Token.Column,
+		Level:   SeverityWarning,
+	}}
 }
 
 func init() {

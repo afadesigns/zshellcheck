@@ -536,7 +536,7 @@ Auto-fix availability is marked per-entry below as **Auto-fix:** `yes` or `no`. 
 - [ZC1520: Warn on `vared <var>` in scripts — reads interactively, hangs non-interactive](#zc1520)
 - [ZC1521: Style: `strace` without `-e` filter — captures every syscall (incl. secrets, huge output)](#zc1521)
 - [ZC1522: Warn on `ip route add default` / `route add default` — changes default gateway](#zc1522)
-- [ZC1523: Error on `tar -C /` — extracting an archive into the filesystem root](#zc1523)
+- [ZC1523: Error on `tar -x -C /` — extracting into the filesystem root](#zc1523)
 - [ZC1524: Warn on `sysctl -e` / `sysctl -q` — silently skip unknown keys, hide config drift](#zc1524)
 - [ZC1525: Warn on `ping -f` — flood ping sends packets as fast as possible](#zc1525)
 - [ZC1526: Error on `wipefs -a` / `wipefs -af` — erases filesystem signatures (unrecoverable)](#zc1526)
@@ -575,7 +575,7 @@ Auto-fix availability is marked per-entry below as **Auto-fix:** `yes` or `no`. 
 - [ZC1559: Warn on `ssh-copy-id -f` / `-o StrictHostKeyChecking=no` — trust-on-first-use key push](#zc1559)
 - [ZC1560: Error on `pip install --trusted-host` — accepts MITM / plain-HTTP PyPI index](#zc1560)
 - [ZC1561: Error on `systemctl isolate rescue.target` / `emergency.target` from a script](#zc1561)
-- [ZC1562: Warn on `env -u PATH` / `-u LD_LIBRARY_PATH` — clears security-relevant env](#zc1562)
+- [ZC1562: Warn on `env -u` for `PATH` or dynamic linker variables](#zc1562)
 - [ZC1563: Warn on `swapoff -a` — disables swap (memory pressure, potential OOM)](#zc1563)
 - [ZC1564: Warn on `date -s` / `timedatectl set-time` — manual clock change breaks TLS / cron](#zc1564)
 - [ZC1565: Style: use `command -v` instead of `whereis` / `locate` for command existence](#zc1565) · auto-fix
@@ -674,7 +674,7 @@ Auto-fix availability is marked per-entry below as **Auto-fix:** `yes` or `no`. 
 - [ZC1658: Warn on `curl -OJ` / `-J -O` — server-controlled output filename](#zc1658)
 - [ZC1659: Warn on `fuser -k <path>` — kills every process holding the subtree open](#zc1659)
 - [ZC1660: Style: `printf '%0Nd' $n` — prefer Zsh `${(l:N::0:)n}` left-zero-pad](#zc1660)
-- [ZC1661: Error on `curl --cacert /dev/null` — empty trust store, any cert passes](#zc1661)
+- [ZC1661: Error on `curl --cacert` or `--capath` pointing to `/dev/null`](#zc1661)
 - [ZC1662: Error on `pkexec env VAR=VAL CMD` — controlled env crossed into the root session](#zc1662)
 - [ZC1663: Warn on `tune2fs -c 0` / `-i 0` — disables periodic filesystem checks](#zc1663)
 - [ZC1664: Error on `systemctl set-default rescue.target\|emergency.target` — persistent single-user boot](#zc1664)
@@ -848,7 +848,7 @@ Auto-fix availability is marked per-entry below as **Auto-fix:** `yes` or `no`. 
 - [ZC1832: Warn on Zsh `limit coredumpsize unlimited` — setuid memory landing in core files](#zc1832)
 - [ZC1833: Warn on `unsetopt WARN_CREATE_GLOBAL` — silent accidental-global bugs inside functions](#zc1833)
 - [ZC1834: Error on `tc qdisc … root netem loss 100%` — hard blackhole on a live interface](#zc1834)
-- [ZC1835: Warn on `smartctl -s off` — drive self-monitoring (SMART) disabled, silent failure](#zc1835)
+- [ZC1835: Warn on `smartctl -s off` — disabling SMART monitoring](#zc1835)
 - [ZC1836: Error on `helm uninstall --no-hooks` — skips pre-delete cleanup, orphaned state](#zc1836)
 - [ZC1837: Error on `chmod` granting non-owner access to `/dev/kvm` / `/dev/mem` / `/dev/kmem` / `/dev/port`](#zc1837)
 - [ZC1838: Warn on `setopt GLOB_DOTS` — bare `*` silently starts matching hidden files](#zc1838)
@@ -7249,12 +7249,12 @@ Disable by adding `ZC1522` to `disabled_katas` in `.zshellcheckrc`.
 ---
 
 <a id="zc1523"></a>
-### ZC1523 — Error on `tar -C /` — extracting an archive into the filesystem root
+### ZC1523 — Error on `tar -x -C /` — extracting into the filesystem root
 
 **Severity:** `error`  
 **Auto-fix:** `no`
 
-Extracting a tarball directly into `/` overwrites any file it carries a matching path for. Combined with a malicious tarball that contains entries like `etc/pam.d/sshd` or `usr/bin/ls`, this is a full system compromise disguised as a software install. Always extract into a staging directory, inspect contents, then copy specific files into place.
+Extracting an archive into `/` can overwrite system files if the process has permission to write them. Extract into a staging directory, inspect the contents and copy only the files you need.
 
 Disable by adding `ZC1523` to `disabled_katas` in `.zshellcheckrc`.
 
@@ -7717,12 +7717,12 @@ Disable by adding `ZC1561` to `disabled_katas` in `.zshellcheckrc`.
 ---
 
 <a id="zc1562"></a>
-### ZC1562 — Warn on `env -u PATH` / `-u LD_LIBRARY_PATH` — clears security-relevant env
+### ZC1562 — Warn on `env -u` for `PATH` or dynamic linker variables
 
 **Severity:** `warning`  
 **Auto-fix:** `no`
 
-`env -u PATH` unsets the caller's `PATH` before running the child, forcing the child to fall back to the hard-coded search list (`/bin:/usr/bin` on glibc). That bypasses PATH hardening done by the parent shell (e.g. a sanitised PATH under `sudo`). Unsetting `LD_PRELOAD` / `LD_LIBRARY_PATH` mid-stream is also usually the caller trying to shake off an earlier `export`. Either use `env -i` to sanitise completely, or explicitly set the variables the child should see.
+Removing `PATH` can change how a command is found. Removing `LD_PRELOAD`, `LD_LIBRARY_PATH` or `LD_AUDIT` can change how the dynamic linker loads libraries. Selective removal can be intentional. Check that the resulting environment suits the child process.
 
 Disable by adding `ZC1562` to `disabled_katas` in `.zshellcheckrc`.
 
@@ -8905,12 +8905,12 @@ Disable by adding `ZC1660` to `disabled_katas` in `.zshellcheckrc`.
 ---
 
 <a id="zc1661"></a>
-### ZC1661 — Error on `curl --cacert /dev/null` — empty trust store, any cert passes
+### ZC1661 — Error on `curl --cacert` or `--capath` pointing to `/dev/null`
 
 **Severity:** `error`  
 **Auto-fix:** `no`
 
-Pointing `--cacert` (or `--capath`) at `/dev/null` hands curl an empty trust anchor set. Counter-intuitively, curl treats the peer certificate as valid when no issuers are configured for the selected TLS backend (OpenSSL, wolfSSL, Schannel all accept any cert chain against an empty CA bundle). This is the TLS equivalent of `--insecure` with one more keystroke of plausible deniability. Use a real bundle (`/etc/ssl/certs/ca-certificates.crt`) or `--pinnedpubkey sha256//…` for known endpoints.
+`curl --cacert` expects a CA certificate file and `--capath` expects a directory of CA certificates. Pointing either option at `/dev/null` can cause certificate loading or verification to fail. The exact result depends on the TLS backend and other configured trust sources.
 
 Disable by adding `ZC1661` to `disabled_katas` in `.zshellcheckrc`.
 
@@ -10993,12 +10993,12 @@ Disable by adding `ZC1834` to `disabled_katas` in `.zshellcheckrc`.
 ---
 
 <a id="zc1835"></a>
-### ZC1835 — Warn on `smartctl -s off` — drive self-monitoring (SMART) disabled, silent failure
+### ZC1835 — Warn on `smartctl -s off` — disabling SMART monitoring
 
 **Severity:** `warning`  
 **Auto-fix:** `no`
 
-`smartctl -s off DEV` tells the drive firmware to stop recording the SMART attribute counters that warn operators about pending failure — reallocated sectors, pending sectors, uncorrectable errors, temperature excursions. Rotating disks and SSDs both ship with the monitoring on; disabling it keeps `smartctl -H` reporting PASSED right up until the drive falls off the bus, so the periodic fleet health scan never escalates until data loss is already happening. Use `smartctl -s on DEV` (default) and configure `smartd.conf` for proactive alerts instead of muting the source.
+`smartctl -s off` requests that the device disable SMART. On supported devices this can make health information unavailable to monitoring tools. Keep SMART enabled if you rely on it for alerts.
 
 Disable by adding `ZC1835` to `disabled_katas` in `.zshellcheckrc`.
 

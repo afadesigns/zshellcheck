@@ -3485,59 +3485,88 @@ func checkZC1660(node ast.Node) []Violation {
 func init() {
 	RegisterKata(ast.SimpleCommandNode, Kata{
 		ID:       "ZC1661",
-		Title:    "Error on `curl --cacert /dev/null` — empty trust store, any cert passes",
+		Title:    "Error on `curl --cacert` or `--capath` pointing to `/dev/null`",
 		Severity: SeverityError,
-		Description: "Pointing `--cacert` (or `--capath`) at `/dev/null` hands curl an empty " +
-			"trust anchor set. Counter-intuitively, curl treats the peer certificate as " +
-			"valid when no issuers are configured for the selected TLS backend (OpenSSL, " +
-			"wolfSSL, Schannel all accept any cert chain against an empty CA bundle). This is " +
-			"the TLS equivalent of `--insecure` with one more keystroke of plausible " +
-			"deniability. Use a real bundle (`/etc/ssl/certs/ca-certificates.crt`) or " +
-			"`--pinnedpubkey sha256//…` for known endpoints.",
+		Description: "`curl --cacert` expects a CA certificate file and `--capath` expects " +
+			"a directory of CA certificates. Pointing either option at `/dev/null` " +
+			"can cause certificate loading or verification to fail. The exact result " +
+			"depends on the TLS backend and other configured trust sources.",
 		Check: checkZC1661,
 	})
 }
 
 func checkZC1661(node ast.Node) []Violation {
 	cmd, ok := node.(*ast.SimpleCommand)
-	if !ok {
+	if !ok || CommandIdentifier(cmd) != "curl" {
 		return nil
 	}
-
-	ident, ok := cmd.Name.(*ast.Identifier)
-	if !ok {
-		return nil
+	opts := optionSpec{
+		shortFlags:  "#012346:BGIJLMNORSVZafgijklnpqsv",
+		shortValues: "ACDEFHKPQTUXYbcdehmortuwxyz",
+		longValue:   zc1661LongValue,
 	}
-
-	switch ident.Value {
-	case "cacert", "capath":
-		if len(cmd.Arguments) > 0 && cmd.Arguments[0].String() == "/dev/null" {
-			return zc1661Hit(cmd)
+	var cert, path bool
+	for name, value := range opts.scan(cmd.Arguments) {
+		switch name {
+		case "--cacert", "--expand-cacert":
+			cert = value == "/dev/null"
+		case "--capath", "--expand-capath":
+			path = value == "/dev/null"
+		case "--next", "-:":
+			// A later transfer cannot override an earlier transfer's CA options.
+			if cert || path {
+				return zc1661Hit(cmd)
+			}
 		}
-		return nil
-	case "curl":
-	default:
-		return nil
 	}
-
-	// curl takes the bundle path inline as well: `--cacert=/dev/null`.
-	for i := range cmd.Arguments {
-		if path, _ := FlagValueAt(cmd.Arguments, i, "--cacert", "--capath"); path == "/dev/null" {
-			return zc1661Hit(cmd)
-		}
+	if cert || path {
+		return zc1661Hit(cmd)
 	}
 	return nil
 }
 
 func zc1661Hit(cmd *ast.SimpleCommand) []Violation {
 	return []Violation{{
-		KataID: "ZC1661",
-		Message: "`curl --cacert /dev/null` feeds curl an empty trust store — most TLS " +
-			"backends then accept any peer cert. Use a real bundle or `--pinnedpubkey`.",
-		Line:   cmd.Token.Line,
-		Column: cmd.Token.Column,
-		Level:  SeverityError,
+		KataID:  "ZC1661",
+		Message: "Avoid `/dev/null` as a CA source. Give `curl --cacert` a CA bundle or `--capath` a certificate directory.",
+		Line:    cmd.Token.Line,
+		Column:  cmd.Token.Column,
+		Level:   SeverityError,
 	}}
+}
+
+// Recognize curl's switches so a parameter such as a header, URL or output
+// filename never doubles as a CA option. Boolean switches also accept --no-.
+func zc1661LongValue(name string) bool {
+	if strings.HasPrefix(name, "--no-") {
+		return false
+	}
+	switch name {
+	case "--alpn", "--anyauth", "--append", "--basic", "--buffer", "--ca-native",
+		"--cert-status", "--clobber", "--compressed", "--compressed-ssh", "--create-dirs", "--crlf",
+		"--digest", "--disable", "--disable-eprt", "--disable-epsv", "--disallow-username-in-url", "--doh-cert-status",
+		"--doh-insecure", "--dump-ca-embed", "--eprt", "--epsv", "--fail", "--fail-early",
+		"--fail-with-body", "--false-start", "--follow", "--form-escape", "--ftp-create-dirs", "--ftp-pasv",
+		"--ftp-pret", "--ftp-skip-pasv-ip", "--ftp-ssl", "--ftp-ssl-ccc", "--ftp-ssl-control", "--ftp-ssl-reqd",
+		"--get", "--globoff", "--haproxy-protocol", "--head", "--http0.9", "--http1.0",
+		"--http1.1", "--http2", "--http2-prior-knowledge", "--http3", "--http3-only", "--ignore-content-length",
+		"--include", "--insecure", "--ipv4", "--ipv6", "--junk-session-cookies", "--keepalive",
+		"--list-only", "--location", "--location-trusted", "--mail-rcpt-allowfails", "--manual", "--metalink",
+		"--mptcp", "--negotiate", "--netrc", "--netrc-optional", "--next", "--npn",
+		"--ntlm", "--ntlm-wb", "--out-null", "--parallel", "--parallel-immediate", "--path-as-is",
+		"--post301", "--post302", "--post303", "--progress-bar", "--progress-meter", "--proxy-anyauth",
+		"--proxy-basic", "--proxy-ca-native", "--proxy-digest", "--proxy-http2", "--proxy-insecure", "--proxy-negotiate",
+		"--proxy-ntlm", "--proxy-ssl-allow-beast", "--proxy-ssl-auto-client-cert", "--proxy-tlsv1", "--proxytunnel", "--raw",
+		"--remote-header-name", "--remote-name", "--remote-name-all", "--remote-time", "--remove-on-error", "--retry-all-errors",
+		"--retry-connrefused", "--sasl-ir", "--sessionid", "--show-error", "--show-headers", "--silent",
+		"--skip-existing", "--socks5-basic", "--socks5-gssapi", "--socks5-gssapi-nec", "--ssl", "--ssl-allow-beast",
+		"--ssl-auto-client-cert", "--ssl-no-revoke", "--ssl-reqd", "--ssl-revoke-best-effort", "--sslv2", "--sslv3",
+		"--styled-output", "--suppress-connect-headers", "--tcp-fastopen", "--tcp-nodelay", "--tftp-no-options", "--tls-earlydata",
+		"--tlsv1", "--tlsv1.0", "--tlsv1.1", "--tlsv1.2", "--tlsv1.3", "--tr-encoding",
+		"--trace-ids", "--trace-time", "--use-ascii", "--verbose", "--version", "--xattr":
+		return false
+	}
+	return true
 }
 
 func init() {

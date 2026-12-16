@@ -1760,7 +1760,7 @@ func TestZC1835(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1835",
-					Message: "`smartctl -s off` disables the drive's SMART attribute collection — `smartctl -H` keeps reporting PASSED until the disk falls off the bus. Leave it `on` and configure `smartd.conf` for proactive alerts.",
+					Message: "Avoid `smartctl -s off` if you rely on SMART monitoring. Disabling SMART can make drive health information unavailable.",
 					Line:    1,
 					Column:  1,
 				},
@@ -1772,7 +1772,7 @@ func TestZC1835(t *testing.T) {
 			expected: []katas.Violation{
 				{
 					KataID:  "ZC1835",
-					Message: "`smartctl -s off` disables the drive's SMART attribute collection — `smartctl -H` keeps reporting PASSED until the disk falls off the bus. Leave it `on` and configure `smartd.conf` for proactive alerts.",
+					Message: "Avoid `smartctl -s off` if you rely on SMART monitoring. Disabling SMART can make drive health information unavailable.",
 					Line:    1,
 					Column:  1,
 				},
@@ -1785,6 +1785,44 @@ func TestZC1835(t *testing.T) {
 			violations := testutil.Check(tt.input, "ZC1835")
 			testutil.AssertViolations(t, tt.input, violations, tt.expected)
 		})
+	}
+}
+
+func TestZC1835Options(t *testing.T) {
+	for _, tt := range []struct {
+		input string
+		want  int
+	}{
+		{`smartctl -soff disk`, 1},
+		{`smartctl -as"off" disk`, 1},
+		{`smartctl --smart=o'ff' disk`, 1},
+		{`smartctl --smart 'off' disk`, 1},
+		{`smartctl -s $'off' disk`, 1},
+		{`smartctl --smart=on -soff disk`, 1},
+		{`smartctl --health --smart=off disk`, 1},
+		{`smartctl -jsoff disk`, 0},
+		{`smartctl -s off -s wcache,on disk`, 1},
+		{`smartctl -s off -s security-freeze disk`, 1},
+		{`smartctl -s off --set=security-freeze disk`, 1},
+		{`smartctl -s security-freeze disk`, 0},
+		{`smartctl -s off -s on disk`, 0},
+		{`smartctl -s off -s "$mode" disk`, 0},
+		{`smartctl -s "$mode" disk`, 0},
+		{`smartctl -s o"$var"ff disk`, 0},
+		{`smartctl -soffline disk`, 0},
+		{`smartctl -- -s off`, 0},
+		{`smartctl -d -s off`, 0},
+		{`smartctl --device --smart=off disk`, 0},
+		{`smartctl -B-soff disk`, 0},
+		{`smartctl --set=off disk`, 0},
+		{`smartctl -s off --smart=on disk`, 0},
+		{`smartctl --smart=off --smart="$mode" disk`, 0},
+		{`smartctl -s=off disk`, 0},
+		{`smartctl --smart= off disk`, 0},
+	} {
+		if got := len(testutil.Check(tt.input, "ZC1835")); got != tt.want {
+			t.Errorf("%q: got %d violations, want %d", tt.input, got, tt.want)
+		}
 	}
 }
 
