@@ -2353,6 +2353,38 @@ func TestZC1159(t *testing.T) {
 			expected: []katas.Violation{},
 		},
 		{
+			name:     "valid tar -xJf with argument containing letter c",
+			input:    `tar -xJf "$archive"`,
+			expected: []katas.Violation{},
+		},
+		{
+			name:     "valid tar -xJf with member path containing letter c",
+			input:    `tar -xJf "$1" src`,
+			expected: []katas.Violation{},
+		},
+		{
+			name:     "valid tar -xJf with -C cache path",
+			input:    `tar -xJf "$1" -C "$cache"`,
+			expected: []katas.Violation{},
+		},
+		{
+			name:     "valid tar -czf dashed bundle",
+			input:    `tar -czf archive.tar.gz dir`,
+			expected: []katas.Violation{},
+		},
+		{
+			name:  "invalid tar -cvf without compression",
+			input: `tar -cvf archive.tar dir`,
+			expected: []katas.Violation{
+				{
+					KataID:  "ZC1159",
+					Message: "Specify an explicit compression flag (`-z`, `-j`, `-J`) when creating tar archives. Relying on auto-detection reduces clarity and portability.",
+					Line:    1,
+					Column:  1,
+				},
+			},
+		},
+		{
 			name:  "invalid tar cf without compression",
 			input: `tar cf archive.tar dir`,
 			expected: []katas.Violation{
