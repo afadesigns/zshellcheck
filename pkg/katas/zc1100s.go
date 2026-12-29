@@ -3123,7 +3123,7 @@ func init() {
 }
 
 var (
-	zc1159CreateFlags      = map[string]struct{}{"-c": {}, "-cf": {}, "cf": {}}
+	zc1159CreateFlags      = map[string]struct{}{"-c": {}, "--create": {}}
 	zc1159CompressionFlags = map[string]struct{}{
 		"-z": {}, "-j": {}, "-J": {},
 		"--gzip": {}, "--bzip2": {}, "--xz": {},
@@ -3150,26 +3150,37 @@ func checkZC1159(node ast.Node) []Violation {
 }
 
 func zc1159ScanFlags(args []ast.Expression) (hasCreate, hasCompression bool) {
-	for _, arg := range args {
+	for i, arg := range args {
 		val := arg.String()
+		if val == "--" {
+			break
+		}
 		if _, hit := zc1159CreateFlags[val]; hit {
 			hasCreate = true
+			continue
 		}
 		if _, hit := zc1159CompressionFlags[val]; hit {
 			hasCompression = true
+			continue
 		}
-		c, z := zc1159BundleFlags(val)
+		c, z := zc1159BundleFlags(val, i == 0)
 		hasCreate = hasCreate || c
 		hasCompression = hasCompression || z
 	}
 	return
 }
 
-func zc1159BundleFlags(val string) (hasCreate, hasCompression bool) {
-	if len(val) <= 1 || val[0] == '-' {
-		return
+func zc1159BundleFlags(val string, allowBareBundle bool) (hasCreate, hasCompression bool) {
+	var flags string
+	switch {
+	case len(val) > 1 && val[0] == '-' && val[1] != '-':
+		flags = val[1:]
+	case allowBareBundle && len(val) > 1 && zc1159IsASCIILetters(val):
+		flags = val
+	default:
+		return false, false
 	}
-	for _, ch := range val {
+	for _, ch := range flags {
 		switch ch {
 		case 'c':
 			hasCreate = true
@@ -3177,7 +3188,17 @@ func zc1159BundleFlags(val string) (hasCreate, hasCompression bool) {
 			hasCompression = true
 		}
 	}
-	return
+	return hasCreate, hasCompression
+}
+
+func zc1159IsASCIILetters(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+			return false
+		}
+	}
+	return len(s) > 0
 }
 
 func init() {
